@@ -3,6 +3,7 @@ import {
   AccountDetailDialogParams,
   AccountDetailDialogResult
 } from '@ghostfolio/client/components/account-detail-dialog/interfaces/interfaces';
+import { EquityAwardsSummaryComponent } from '@ghostfolio/client/components/equity-awards-summary/equity-awards-summary.component';
 import { ImpersonationStorageService } from '@ghostfolio/client/services/impersonation-storage.service';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
 import { MAX_TOP_HOLDINGS, UNKNOWN_KEY } from '@ghostfolio/common/config';
@@ -63,6 +64,7 @@ import { AllocationsPageParams } from './interfaces/interfaces';
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    EquityAwardsSummaryComponent,
     GfPortfolioProportionChartComponent,
     GfPremiumIndicatorComponent,
     GfTopHoldingsComponent,

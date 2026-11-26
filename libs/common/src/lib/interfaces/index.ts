@@ -15,6 +15,7 @@ import type { Benchmark } from './benchmark.interface';
 import type { Coupon } from './coupon.interface';
 import type { DataProviderInfo } from './data-provider-info.interface';
 import type { EnhancedAssetProfile } from './enhanced-asset-profile.interface';
+import type { EquityAwardHistory } from './equity-award-history.interface';
 import type { FilterGroup } from './filter-group.interface';
 import type { Filter } from './filter.interface';
 import type { FireCalculationCompleteEvent } from './fire-calculation-complete-event.interface';
@@ -161,6 +162,7 @@ export {
   DeleteOrUpdateActivityResponse,
   DividendsResponse,
   EnhancedAssetProfile,
+  EquityAwardHistory,
   ExchangeRateResponse,
   ExportResponse,
   Filter,

@@ -1,3 +1,4 @@
+import { EquityAwardsService } from '@ghostfolio/api/app/endpoints/equity-awards/equity-awards.service';
 import { PortfolioService } from '@ghostfolio/api/app/portfolio/portfolio.service';
 import { AccountService } from '@ghostfolio/api/services/account/account.service';
 import { ActivitiesService } from '@ghostfolio/api/services/activities/activities.service';
@@ -6,6 +7,7 @@ import { ConfigurationService } from '@ghostfolio/api/services/configuration/con
 import { DataProviderService } from '@ghostfolio/api/services/data-provider/data-provider.service';
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
+import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
 import { DataGatheringService } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.service';
 import { SymbolProfileService } from '@ghostfolio/api/services/symbol-profile/symbol-profile.service';
 import { TagService } from '@ghostfolio/api/services/tag/tag.service';
@@ -21,7 +23,7 @@ import {
 } from '@ghostfolio/common/interfaces';
 import { UserWithSettings } from '@ghostfolio/common/types';
 
-import { DataSource, SymbolProfile } from '@prisma/client';
+import { DataSource, EquityAwardType, SymbolProfile } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { parseISO } from 'date-fns';
 
@@ -38,6 +40,10 @@ describe('ImportService', () => {
   let getCustomSymbolProfilesByNames: jest.Mock;
   let importService: ImportService;
   let updateManyMarketData: jest.Mock;
+  let findAwards: jest.Mock;
+  let restoreAwardPrices: jest.Mock;
+  let saveAward: jest.Mock;
+  let validateAward: jest.Mock;
 
   beforeEach(() => {
     const configuration = {
@@ -53,6 +59,10 @@ describe('ImportService', () => {
     getAccounts = jest.fn().mockResolvedValue([]);
     getCustomSymbolProfilesByNames = jest.fn().mockResolvedValue([]);
     updateManyMarketData = jest.fn();
+    findAwards = jest.fn().mockResolvedValue([]);
+    restoreAwardPrices = jest.fn();
+    saveAward = jest.fn().mockResolvedValue({});
+    validateAward = jest.fn();
 
     const validateActivities = jest.fn(
       ({ activitiesDto }: { activitiesDto: CreateOrderDto[] }) => {
@@ -96,7 +106,7 @@ describe('ImportService', () => {
         toCurrencyAtDate: jest.fn().mockResolvedValue(0)
       } as unknown as ExchangeRateDataService,
       { updateMany: updateManyMarketData } as unknown as MarketDataService,
-      null,
+      { getPlatforms: jest.fn().mockResolvedValue([]) } as never,
       null,
       {
         add: addSymbolProfile,
@@ -105,7 +115,16 @@ describe('ImportService', () => {
       } as unknown as SymbolProfileService,
       {
         getTagsForUser: jest.fn().mockResolvedValue([])
-      } as unknown as TagService
+      } as unknown as TagService,
+      {
+        save: saveAward,
+        validate: validateAward,
+        validateProviderAccess: jest.fn()
+      } as unknown as EquityAwardsService,
+      {
+        equityAward: { findMany: findAwards },
+        equityAwardBackupPrice: { createMany: restoreAwardPrices }
+      } as unknown as PrismaService
     );
   });
 
@@ -145,6 +164,8 @@ describe('ImportService', () => {
         {
           getSymbolProfiles: jest.fn().mockResolvedValue([])
         } as unknown as SymbolProfileService,
+        null,
+        null,
         null
       );
 
@@ -160,6 +181,165 @@ describe('ImportService', () => {
   });
 
   describe('import', () => {
+    it('previews and restores awards once, including their dated entries', async () => {
+      const award = {
+        backupId: '4a42a6c4-3c3b-4aba-8bbb-96a483dce66c',
+        employer: 'Example',
+        type: EquityAwardType.RSU,
+        dataSource: DataSource.YAHOO,
+        symbol: 'AAPL',
+        grantDate: '2024-01-01',
+        quantity: 10,
+        grantPrice: 1,
+        vesting: [{ date: '2025-01-01', quantity: 5 }],
+        adjustments: [],
+        marketData: [
+          { date: '2024-01-01', marketPrice: 12, isCarriedForward: false }
+        ]
+      };
+      const options = {
+        accountsWithBalancesDto: [],
+        activitiesDto: [],
+        assetProfilesWithMarketDataDto: [],
+        equityAwardsDto: [award],
+        platformsDto: [],
+        tagsDto: [],
+        user: {
+          id: 'user-id',
+          permissions: [],
+          settings: { settings: { baseCurrency: 'USD' } }
+        } as unknown as UserWithSettings
+      };
+
+      expect(
+        (await importService.importBackup({ ...options, isDryRun: true }))
+          .equityAwards
+      ).toEqual({ imported: 1, skipped: 0 });
+      expect(saveAward).not.toHaveBeenCalled();
+
+      expect((await importService.importBackup(options)).equityAwards).toEqual({
+        imported: 1,
+        skipped: 0
+      });
+      expect(saveAward).toHaveBeenCalledWith(
+        'user-id',
+        award,
+        undefined,
+        undefined,
+        award.backupId,
+        award.marketData
+      );
+
+      findAwards.mockResolvedValue([
+        {
+          id: 'existing-award',
+          backupId: award.backupId,
+          symbolProfile: { dataSource: award.dataSource, symbol: award.symbol }
+        }
+      ]);
+      expect((await importService.importBackup(options)).equityAwards).toEqual({
+        imported: 0,
+        skipped: 1
+      });
+      expect(saveAward).toHaveBeenCalledTimes(1);
+      expect(restoreAwardPrices).toHaveBeenCalledWith({
+        data: [
+          {
+            awardId: 'existing-award',
+            date: new Date('2024-01-01'),
+            marketPrice: 12,
+            isCarriedForward: false
+          }
+        ],
+        skipDuplicates: true
+      });
+      findAwards.mockResolvedValue([
+        {
+          id: 'existing-award',
+          backupId: award.backupId,
+          symbolProfile: { dataSource: award.dataSource, symbol: 'DIFFERENT' }
+        }
+      ]);
+      await expect(
+        importService.importBackup({ ...options, isDryRun: true })
+      ).rejects.toThrow('existing award uses a different asset');
+    });
+
+    it('remaps a restored award to the reused account and custom asset', async () => {
+      getAccounts.mockImplementation(({ where }) =>
+        Promise.resolve(
+          typeof where.userId === 'string'
+            ? [
+                {
+                  id: 'existing-account',
+                  userId: 'user-id',
+                  name: 'Broker',
+                  currency: 'USD'
+                }
+              ]
+            : []
+        )
+      );
+      getCustomSymbolProfilesByNames.mockResolvedValue([
+        { name: 'Private stock', symbol: CUSTOM_ASSET_PROFILE_SYMBOL }
+      ]);
+      const oldSymbol = 'fc2aa2a1-0c71-449f-93e6-a58c096bd3c5';
+      const award = {
+        backupId: '4a42a6c4-3c3b-4aba-8bbb-96a483dce66c',
+        accountId: 'old-account',
+        employer: 'Example',
+        type: EquityAwardType.RSU,
+        dataSource: DataSource.MANUAL,
+        symbol: oldSymbol,
+        grantDate: '2024-01-01',
+        quantity: 10,
+        grantPrice: 1,
+        vesting: [],
+        adjustments: []
+      };
+
+      await importService.importBackup({
+        accountsWithBalancesDto: [
+          {
+            id: 'old-account',
+            name: 'Broker',
+            currency: 'USD',
+            platformId: null
+          }
+        ],
+        activitiesDto: [],
+        assetProfilesWithMarketDataDto: [
+          {
+            currency: 'USD',
+            dataSource: DataSource.MANUAL,
+            marketData: [],
+            name: 'Private stock',
+            symbol: oldSymbol
+          }
+        ],
+        equityAwardsDto: [award],
+        platformsDto: [],
+        tagsDto: [],
+        user: {
+          id: 'user-id',
+          permissions: [],
+          settings: { settings: { baseCurrency: 'USD' } }
+        } as unknown as UserWithSettings
+      });
+
+      expect(saveAward).toHaveBeenCalledWith(
+        'user-id',
+        expect.objectContaining({
+          accountId: 'existing-account',
+          symbol: CUSTOM_ASSET_PROFILE_SYMBOL
+        }),
+        undefined,
+        undefined,
+        award.backupId,
+        undefined
+      );
+    });
+
     it('matches an existing draft after resolving its custom asset symbol', async () => {
       getCustomSymbolProfilesByNames.mockResolvedValue([
         {

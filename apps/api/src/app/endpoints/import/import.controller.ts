@@ -12,6 +12,7 @@ import type { RequestWithUser } from '@ghostfolio/common/types';
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpException,
   Inject,
@@ -56,23 +57,40 @@ export class ImportController {
       );
     }
 
+    if (
+      importData.equityAwards?.length &&
+      (this.request.headers?.['impersonation-id'] ||
+        this.request.adminSwitchActorId ||
+        this.request.impersonationOfBearerToken)
+    ) {
+      throw new ForbiddenException();
+    }
+
     try {
-      const activities = await this.importService.import({
+      const options = {
         includeSkipped: !isDryRun,
         isDryRun,
         accountsWithBalancesDto: importData.accounts ?? [],
         activitiesDto: importData.activities,
         assetProfilesWithMarketDataDto: importData.assetProfiles ?? [],
+        equityAwardsDto: importData.equityAwards,
         platformsDto: importData.platforms ?? [],
         tagsDto: importData.tags ?? [],
         user: this.request.user
-      });
+      };
+      const result = importData.equityAwards?.length
+        ? await this.importService.importBackup(options)
+        : { activities: await this.importService.import(options) };
+      const { activities } = result;
+      const equityAwards =
+        'equityAwards' in result ? result.equityAwards : undefined;
 
       return isDryRun
-        ? { activities }
+        ? { activities, ...(equityAwards ? { equityAwards } : {}) }
         : {
             activities: activities.filter(({ error }) => !error),
-            skippedActivities: activities.filter(({ error }) => !!error)
+            skippedActivities: activities.filter(({ error }) => !!error),
+            ...(equityAwards ? { equityAwards } : {})
           };
     } catch (error) {
       this.logger.error(error);
@@ -80,7 +98,14 @@ export class ImportController {
       throw new HttpException(
         {
           error: getReasonPhrase(StatusCodes.BAD_REQUEST),
-          message: [this.getMessageOfError(error)]
+          message: [
+            this.getMessageOfError(error),
+            ...(importData.equityAwards?.length && !isDryRun
+              ? [
+                  'The restore may be partial. Reimport the same backup to resume.'
+                ]
+              : [])
+          ]
         },
         StatusCodes.BAD_REQUEST
       );

@@ -87,6 +87,8 @@ export class TransformDataSourceInResponseInterceptor<
               'assetProfile.dataSource',
               'benchmarks[*].dataSource',
               'errors[*].dataSource',
+              'equityAwards[*].dataSource',
+              '[*].symbolProfile.dataSource',
               'fearAndGreedIndex.CRYPTOCURRENCIES.dataSource',
               'fearAndGreedIndex.STOCKS.dataSource',
               'holdings[*].assetProfile.dataSource',

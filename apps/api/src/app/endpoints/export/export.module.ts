@@ -3,6 +3,7 @@ import { AccountModule } from '@ghostfolio/api/services/account/account.module';
 import { ActivitiesModule } from '@ghostfolio/api/services/activities/activities.module';
 import { ApiModule } from '@ghostfolio/api/services/api/api.module';
 import { MarketDataModule } from '@ghostfolio/api/services/market-data/market-data.module';
+import { PrismaModule } from '@ghostfolio/api/services/prisma/prisma.module';
 import { TagModule } from '@ghostfolio/api/services/tag/tag.module';
 
 import { Module } from '@nestjs/common';
@@ -17,6 +18,7 @@ import { ExportService } from './export.service';
     ActivitiesModule,
     ApiModule,
     MarketDataModule,
+    PrismaModule,
     TagModule,
     TransformDataSourceInRequestModule
   ],

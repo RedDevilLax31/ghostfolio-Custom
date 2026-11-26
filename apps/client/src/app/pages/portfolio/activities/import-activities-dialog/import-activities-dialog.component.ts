@@ -11,7 +11,8 @@ import {
   CreateAssetProfileWithMarketDataDto,
   CreateOrderDto,
   CreatePlatformDto,
-  CreateTagDto
+  CreateTagDto,
+  EquityAwardBackupDto
 } from '@ghostfolio/common/dtos';
 import { downloadAsFile } from '@ghostfolio/common/helper';
 import {
@@ -197,6 +198,8 @@ export class GfImportActivitiesDialogComponent {
 
   protected isLoading = false;
   protected importedCount = 0;
+  protected equityAwardsPreview?: { imported: number; skipped: number };
+  protected equityAwardsResult?: { imported: number; skipped: number };
   protected isMaxActivitiesOfGhostfolioAiReached = false;
   protected readonly isSubmitting = signal(false);
   protected readonly language = document.documentElement.lang;
@@ -217,6 +220,7 @@ export class GfImportActivitiesDialogComponent {
   private accounts: CreateAccountWithBalancesDto[] = [];
   private activities: Activity[] = [];
   private assetProfiles: CreateAssetProfileWithMarketDataDto[] = [];
+  protected equityAwards: EquityAwardBackupDto[] = [];
   private hasChangedUserSettings = false;
   private hasImportedActivities = false;
   private isFidelityCsvImport = false;
@@ -324,23 +328,33 @@ export class GfImportActivitiesDialogComponent {
     try {
       this.snackBar.open('⏳ ' + $localize`Importing data...`);
 
-      const { activities, skippedActivities = [] } =
-        await this.importActivitiesService.importSelectedActivities({
-          accounts: this.accounts,
-          activities: this.selectedActivities,
-          assetProfiles: this.assetProfiles,
-          platforms: this.platforms,
-          selectedAccountId: this.selectedAccountId,
-          tags: this.isFidelityCsvImport
-            ? this.tags.filter(({ id }) =>
-                this.selectedActivities.some((activity) =>
-                  activity.tags?.some((tag) => tag.id === id)
-                )
+      const {
+        activities,
+        equityAwards,
+        skippedActivities = []
+      } = await this.importActivitiesService.importSelectedActivities({
+        accounts: this.accounts,
+        activities: this.selectedActivities,
+        assetProfiles: this.assetProfiles,
+        equityAwards: this.equityAwards,
+        platforms: this.platforms,
+        selectedAccountId: this.selectedAccountId,
+        tags: this.isFidelityCsvImport
+          ? this.tags.filter(({ id }) =>
+              this.selectedActivities.some((activity) =>
+                activity.tags?.some((tag) => tag.id === id)
               )
-            : this.tags
-        });
+            )
+          : this.tags
+      });
 
       this.hasImportedActivities ||= activities.length > 0;
+      this.hasImportedActivities ||= (equityAwards?.imported ?? 0) > 0;
+      if (equityAwards) {
+        this.equityAwardsPreview = undefined;
+        this.equityAwardsResult = equityAwards;
+        this.equityAwards = [];
+      }
       this.importedCount += activities.length;
 
       if (skippedActivities.length > 0 || this.duplicateRows > 0) {
@@ -387,7 +401,10 @@ export class GfImportActivitiesDialogComponent {
       }
 
       this.snackBar.open(
-        '✅ ' + $localize`Import has been completed`,
+        '✅ ' +
+          (equityAwards
+            ? $localize`Import completed. Equity awards restored: ${equityAwards.imported}; already present: ${equityAwards.skipped}.`
+            : $localize`Import has been completed`),
         undefined,
         {
           duration: ms('3 seconds')
@@ -434,7 +451,7 @@ export class GfImportActivitiesDialogComponent {
       return;
     }
 
-    if (!this.accountForm.valid) {
+    if (!this.accountForm.valid && !file.name.toLowerCase().endsWith('.json')) {
       this.snackBar.open(
         $localize`Please select an account first.`,
         undefined,
@@ -504,6 +521,9 @@ export class GfImportActivitiesDialogComponent {
     this.details = [];
     this.duplicateRows = 0;
     this.importedCount = 0;
+    this.equityAwards = [];
+    this.equityAwardsPreview = undefined;
+    this.equityAwardsResult = undefined;
     this.isFidelityCsvImport = false;
     this.errorMessages = [];
     this.importStep = ImportStep.SELECT_ACTIVITIES;
@@ -713,6 +733,23 @@ export class GfImportActivitiesDialogComponent {
         if (fileExtension === 'json') {
           const content = JSON.parse(fileContent);
 
+          if (
+            content.equityAwards !== undefined &&
+            !isArray(content.equityAwards)
+          ) {
+            this.handleImportError({
+              activities: [],
+              error: {
+                error: {
+                  message: [
+                    $localize`The equity awards in this backup are invalid. No data was imported.`
+                  ]
+                }
+              }
+            });
+            return;
+          }
+
           this.accounts = content.accounts;
           this.assetProfiles = content.assetProfiles;
           this.platforms = content.platforms;
@@ -743,17 +780,20 @@ export class GfImportActivitiesDialogComponent {
           });
 
           try {
-            const { activities } =
+            const { activities, equityAwards } =
               await this.importActivitiesService.importJson({
                 accounts: content.accounts,
                 activities: content.activities,
                 assetProfiles: content.assetProfiles,
+                equityAwards: content.equityAwards,
                 isDryRun: true,
                 platforms: content.platforms,
                 selectedAccountId: this.selectedAccountId,
                 tags: content.tags
               });
 
+            this.equityAwards = content.equityAwards ?? [];
+            this.equityAwardsPreview = equityAwards;
             this.setImportPreview({
               activities,
               sourceRows: content.activities

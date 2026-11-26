@@ -5,6 +5,7 @@ import { AccountModule } from '@ghostfolio/api/services/account/account.module';
 import { ApiModule } from '@ghostfolio/api/services/api/api.module';
 import { ConfigurationModule } from '@ghostfolio/api/services/configuration/configuration.module';
 import { ImpersonationModule } from '@ghostfolio/api/services/impersonation/impersonation.module';
+import { PrismaModule } from '@ghostfolio/api/services/prisma/prisma.module';
 import { UserModule } from '@ghostfolio/api/services/user/user.module';
 
 import { Module } from '@nestjs/common';
@@ -21,6 +22,7 @@ import { AccountsController } from './accounts.controller';
     ConfigurationModule,
     ImpersonationModule,
     PortfolioModule,
+    PrismaModule,
     RedactValuesInResponseModule,
     UserModule
   ]

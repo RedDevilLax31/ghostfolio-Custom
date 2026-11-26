@@ -305,6 +305,25 @@ The endpoint answers without a check of the database or _Redis_. It is suitable 
 
 ### Import Portfolio Data
 
+Full exports include the owner's equity awards, vesting schedules and dated
+delivery, exercise and forfeiture adjustments. Importing the same backup again
+skips awards already restored; an interrupted import can be retried. Award
+accounts and custom asset profiles are mapped to the importing user's data.
+Filtered exports do not include awards.
+
+Awards are managed manually in Portfolio → Equity Awards. They are separate from
+owned holdings, portfolio totals and allocations; brokerage activities are not
+matched automatically. The next scheduled vesting date includes today and does
+not indicate delivery or exercise. The optional award display is off by default.
+RSUs use the underlying share price and options use intrinsic value, not an option
+market or tax value. Historical analysis uses available daily prices and
+compares remaining units against their grant-date market-value baseline; missing
+prices are shown as unavailable. Full backups include available public-symbol
+award price history. Restored prices remain private to the award and are used
+when provider history is unavailable; they never overwrite shared market data.
+Reimporting a backup fills missing restored prices without replacing existing
+ones. A backup with prices for an award whose asset has changed is rejected.
+
 #### Prerequisites
 
 [Bearer Token](#authorization-bearer-token) for authorization

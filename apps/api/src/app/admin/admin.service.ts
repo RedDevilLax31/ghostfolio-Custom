@@ -123,6 +123,13 @@ export class AdminService {
     dataSource,
     symbol
   }: AssetProfileIdentifier) {
+    const awardCount = await this.prismaService.equityAward.count({
+      where: { symbolProfile: { dataSource, symbol } }
+    });
+    if (awardCount > 0) {
+      throw new BadRequestException('Asset profile is used by equity awards');
+    }
+
     await this.marketDataService.deleteMany({ dataSource, symbol });
 
     const currency = getCurrencyFromSymbol(symbol);

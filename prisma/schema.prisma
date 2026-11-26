@@ -34,20 +34,21 @@ model Access {
 }
 
 model Account {
-  activities Order[]
-  accountType AccountType?
-  balances   AccountBalance[]
-  comment    String?
-  createdAt  DateTime         @default(now())
-  currency   String?
-  id         String           @default(uuid())
-  name       String?
-  platform   Platform?        @relation(fields: [platformId], references: [id])
-  platformId String?
-  tags       TagsOnAccounts[]
-  updatedAt  DateTime         @updatedAt
-  user       User             @relation(fields: [userId], onDelete: Cascade, references: [id])
-  userId     String
+  activities   Order[]
+  equityAwards EquityAward[]
+  accountType  AccountType?
+  balances     AccountBalance[]
+  comment      String?
+  createdAt    DateTime         @default(now())
+  currency     String?
+  id           String           @default(uuid())
+  name         String?
+  platform     Platform?        @relation(fields: [platformId], references: [id])
+  platformId   String?
+  tags         TagsOnAccounts[]
+  updatedAt    DateTime         @updatedAt
+  user         User             @relation(fields: [userId], onDelete: Cascade, references: [id])
+  userId       String
 
   @@id([id, userId])
   @@index([currency])
@@ -238,6 +239,7 @@ model Settings {
 
 model SymbolProfile {
   activities             Order[]
+  equityAwards           EquityAward[]
   assetClass             AssetClass?
   assetProfileOverrides  AssetProfileOverrides?
   assetProfileSplits     AssetProfileSplit[]
@@ -323,6 +325,7 @@ model User {
   accessToken   String?
   accounts      Account[]
   activities    Order[]
+  equityAwards  EquityAward[]
   alias         String?         @db.VarChar(25)
   analytics     Analytics?
   apiKeys       ApiKey[]
@@ -345,6 +348,79 @@ model User {
   @@index([provider])
   @@index([role])
   @@index([thirdPartyId])
+}
+
+model EquityAward {
+  id              String                   @id @default(uuid())
+  backupId        String                   @default(uuid())
+  userId          String
+  user            User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId       String?
+  accountUserId   String?
+  account         Account?                 @relation(fields: [accountId, accountUserId], references: [id, userId], onDelete: Restrict)
+  symbolProfileId String
+  symbolProfile   SymbolProfile            @relation(fields: [symbolProfileId], references: [id], onDelete: Restrict)
+  type            EquityAwardType
+  employer        String
+  grantDate       DateTime
+  quantity        Float
+  grantPrice      Float
+  strikePrice     Float?
+  expirationDate  DateTime?
+  comment         String?
+  vesting         EquityAwardVesting[]
+  adjustments     EquityAwardAdjustment[]
+  backupPrices    EquityAwardBackupPrice[]
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  @@unique([userId, backupId])
+  @@index([userId])
+  @@index([accountId, accountUserId])
+  @@index([symbolProfileId])
+}
+
+model EquityAwardBackupPrice {
+  id               String      @id @default(uuid())
+  awardId          String
+  award            EquityAward @relation(fields: [awardId], references: [id], onDelete: Cascade)
+  date             DateTime
+  marketPrice      Float
+  isCarriedForward Boolean     @default(false)
+
+  @@unique([awardId, date])
+}
+
+model EquityAwardVesting {
+  id       String      @id @default(uuid())
+  awardId  String
+  award    EquityAward @relation(fields: [awardId], references: [id], onDelete: Cascade)
+  date     DateTime
+  quantity Float
+
+  @@index([awardId, date])
+}
+
+model EquityAwardAdjustment {
+  id       String                    @id @default(uuid())
+  awardId  String
+  award    EquityAward               @relation(fields: [awardId], references: [id], onDelete: Cascade)
+  date     DateTime
+  type     EquityAwardAdjustmentType
+  quantity Float
+
+  @@index([awardId, date])
+}
+
+enum EquityAwardType {
+  RSU
+  OPTION
+}
+
+enum EquityAwardAdjustmentType {
+  DELIVERED
+  EXERCISED
+  FORFEITED
 }
 
 enum AccessType {

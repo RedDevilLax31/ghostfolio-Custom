@@ -214,6 +214,11 @@ export const internalRoutes = {
         routerLink: ['/portfolio'],
         title: $localize`Analysis`
       },
+      equityAwards: {
+        path: 'equity-awards',
+        routerLink: ['/portfolio', 'equity-awards'],
+        title: $localize`Equity Awards`
+      },
       fire: {
         path: 'fire',
         routerLink: ['/portfolio', 'fire'],

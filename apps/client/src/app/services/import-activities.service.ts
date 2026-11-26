@@ -7,7 +7,8 @@ import {
   CreateAssetProfileWithMarketDataDto,
   CreateOrderDto,
   CreatePlatformDto,
-  CreateTagDto
+  CreateTagDto,
+  EquityAwardBackupDto
 } from '@ghostfolio/common/dtos';
 import {
   isValidCustomAssetProfileSymbol,
@@ -879,6 +880,7 @@ export class ImportActivitiesService {
     accounts,
     activities,
     assetProfiles,
+    equityAwards,
     isDryRun = false,
     platforms,
     selectedAccountId,
@@ -887,6 +889,7 @@ export class ImportActivitiesService {
     activities: CreateOrderDto[];
     accounts?: CreateAccountWithBalancesDto[];
     assetProfiles?: CreateAssetProfileWithMarketDataDto[];
+    equityAwards?: EquityAwardBackupDto[];
     isDryRun?: boolean;
     platforms?: CreatePlatformDto[];
     selectedAccountId?: string;
@@ -903,6 +906,7 @@ export class ImportActivitiesService {
               }))
             : activities,
           assetProfiles,
+          equityAwards,
           platforms,
           tags
         },
@@ -915,6 +919,7 @@ export class ImportActivitiesService {
     accounts,
     activities,
     assetProfiles,
+    equityAwards,
     platforms,
     selectedAccountId,
     tags
@@ -922,6 +927,7 @@ export class ImportActivitiesService {
     accounts?: CreateAccountWithBalancesDto[];
     activities: Activity[];
     assetProfiles?: CreateAssetProfileWithMarketDataDto[];
+    equityAwards?: EquityAwardBackupDto[];
     platforms?: CreatePlatformDto[];
     selectedAccountId?: string;
     tags?: CreateTagDto[];
@@ -933,6 +939,7 @@ export class ImportActivitiesService {
     return this.importJson({
       accounts,
       assetProfiles,
+      equityAwards,
       platforms,
       selectedAccountId,
       tags,
@@ -1234,6 +1241,7 @@ export class ImportActivitiesService {
       accounts?: CreateAccountWithBalancesDto[];
       activities: CreateOrderDto[];
       assetProfiles?: CreateAssetProfileWithMarketDataDto[];
+      equityAwards?: EquityAwardBackupDto[];
       platforms?: CreatePlatformDto[];
       tags?: CreateTagDto[];
     },

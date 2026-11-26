@@ -1,4 +1,5 @@
 import { GfBenchmarkComparatorComponent } from '@ghostfolio/client/components/benchmark-comparator/benchmark-comparator.component';
+import { EquityAwardsSummaryComponent } from '@ghostfolio/client/components/equity-awards-summary/equity-awards-summary.component';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
 import {
   DEFAULT_DATE_RANGE,
@@ -62,6 +63,7 @@ import { forkJoin } from 'rxjs';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     GfBenchmarkComparatorComponent,
+    EquityAwardsSummaryComponent,
     GfInvestmentChartComponent,
     GfPremiumIndicatorComponent,
     GfToggleComponent,
@@ -83,12 +85,12 @@ export class GfAnalysisPageComponent implements OnInit {
   protected benchmarkDataItems: LineChartItem[] = [];
   protected readonly benchmarks: Partial<SymbolProfile>[];
   protected bottom3: PortfolioPosition[];
-  protected dividendsByGroup: InvestmentItem[];
+  protected dividendsByGroup: InvestmentItem[] = [];
   protected readonly dividendTimelineDataLabel = $localize`Dividend`;
   protected hasPermissionToReadAiPrompt: boolean;
-  protected investments: InvestmentItem[];
+  protected investments: InvestmentItem[] = [];
   protected readonly investmentTimelineDataLabel = $localize`Invested Capital`;
-  protected investmentsByGroup: InvestmentItem[];
+  protected investmentsByGroup: InvestmentItem[] = [];
   protected isLoadingAnalysisPrompt: boolean;
   protected isLoadingBenchmarkComparator: boolean;
   protected isLoadingDividendTimelineChart: boolean;
@@ -103,9 +105,9 @@ export class GfAnalysisPageComponent implements OnInit {
   ];
   protected performance: PortfolioPerformance;
   protected readonly PerformanceCalculationType = PerformanceCalculationType;
-  protected performanceDataItems: LineChartItem[];
-  protected performanceDataItemsInPercentage: LineChartItem[];
-  protected performancePercentagesByYear: InvestmentItem[];
+  protected performanceDataItems: LineChartItem[] = [];
+  protected performanceDataItemsInPercentage: LineChartItem[] = [];
+  protected performancePercentagesByYear: InvestmentItem[] = [];
   protected readonly performanceTimelineDataLabel = $localize`Net Performance`;
   protected readonly portfolioEvolutionDataLabel = $localize`Invested Capital`;
   protected precision = 2;

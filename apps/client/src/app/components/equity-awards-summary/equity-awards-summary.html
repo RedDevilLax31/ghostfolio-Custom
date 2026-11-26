@@ -1,0 +1,137 @@
+@if (!impersonating()) {
+  <section class="my-3 w-100">
+    <mat-slide-toggle
+      i18n
+      [checked]="visible()"
+      (change)="change($event.checked)"
+    >
+      Show remaining equity awards
+    </mat-slide-toggle>
+    @if (visible()) {
+      <mat-card appearance="outlined" class="mt-2">
+        <mat-card-content>
+          <p i18n>
+            Equity awards are separate from portfolio totals and allocations.
+            Option values are intrinsic values.
+          </p>
+          @if (loading()) {
+            <p i18n>Loading equity awards...</p>
+          } @else if (error()) {
+            <p class="text-danger" i18n role="alert">
+              Could not load equity awards.
+            </p>
+          } @else if (awards().length === 0) {
+            <p i18n>No equity awards yet.</p>
+          } @else {
+            @for (award of awards(); track award.id) {
+              <div class="my-2">
+                <strong
+                  >{{ award.employer }} — {{ award.symbolProfile.symbol }} ({{
+                    award.type
+                  }})</strong
+                >
+                @if (award.value !== null) {
+                  <gf-value
+                    i18n
+                    [isCurrency]="true"
+                    [unit]="award.symbolProfile.currency"
+                    [value]="award.value"
+                    >Remaining award value</gf-value
+                  >
+                } @else {
+                  <span i18n>Value unavailable</span>
+                }
+              </div>
+            }
+          }
+          @if (showHistory) {
+            <h2 class="h5 mt-4" i18n>Historical remaining awards</h2>
+            <p i18n>
+              Values use historical prices in each award's currency. Adjustments
+              remove units from the series; unrealized change compares remaining
+              units with their grant-date market-value baseline.
+            </p>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <label i18n
+                >From <input #historyStart type="date" [value]="historyFrom"
+              /></label>
+              <label i18n
+                >To <input #historyEnd type="date" [value]="historyTo"
+              /></label>
+              <button
+                i18n
+                mat-button
+                type="button"
+                (click)="loadHistory(historyStart.value, historyEnd.value)"
+              >
+                Update history
+              </button>
+            </div>
+            <p i18n>
+              Select a range of at most 366 days. Missing historical prices are
+              shown as unavailable.
+            </p>
+            @if (historyLoading()) {
+              <p i18n>Loading award history...</p>
+            } @else if (historyError()) {
+              <p class="text-danger" i18n role="alert">
+                Could not load award history. Check the date range and try
+                again.
+              </p>
+            } @else if (history().length === 0) {
+              <p i18n>No awards in this date range.</p>
+            } @else {
+              @for (award of history(); track award.id) {
+                <details class="my-2">
+                  <summary>
+                    {{ award.employer }} — {{ award.symbol }} ({{
+                      award.currency
+                    }})
+                  </summary>
+                  <h3 class="h6 mt-3" i18n>Historical award value</h3>
+                  @for (point of award.points; track point.date) {
+                    <div class="d-flex justify-content-between gap-2">
+                      <span>{{ point.date }}</span>
+                      @if (point.value === null) {
+                        <span i18n>Unavailable</span>
+                      } @else {
+                        <gf-value
+                          [isCurrency]="true"
+                          [unit]="award.currency"
+                          [value]="point.value"
+                        />
+                      }
+                    </div>
+                  }
+                  <h3 class="h6 mt-3" i18n>Unrealized change</h3>
+                  @for (point of award.points; track point.date) {
+                    <div class="d-flex justify-content-between gap-2">
+                      <span>{{ point.date }}</span>
+                      @if (point.change === null) {
+                        <span i18n>Unavailable</span>
+                      } @else {
+                        <gf-value
+                          [isCurrency]="true"
+                          [unit]="award.currency"
+                          [value]="point.change"
+                        />
+                        @if (point.changePercent === null) {
+                          <span i18n>Percentage unavailable</span>
+                        } @else {
+                          <gf-value
+                            [isPercent]="true"
+                            [value]="point.changePercent"
+                          />
+                        }
+                      }
+                    </div>
+                  }
+                </details>
+              }
+            }
+          }
+        </mat-card-content>
+      </mat-card>
+    }
+  </section>
+}

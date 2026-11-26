@@ -7,6 +7,7 @@ import { TransformDataSourceInRequestInterceptor } from '@ghostfolio/api/interce
 import { AccountBalanceService } from '@ghostfolio/api/services/account-balance/account-balance.service';
 import { AccountService } from '@ghostfolio/api/services/account/account.service';
 import { ApiService } from '@ghostfolio/api/services/api/api.service';
+import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
 import {
   CreateAccountBalanceDto,
   CreateAccountDto,
@@ -51,7 +52,8 @@ export class AccountsController {
     private readonly accountBalanceService: AccountBalanceService,
     private readonly accountService: AccountService,
     private readonly apiService: ApiService,
-    private readonly portfolioService: PortfolioService
+    private readonly portfolioService: PortfolioService,
+    private readonly prismaService: PrismaService
   ) {}
 
   @Delete(':id')
@@ -72,7 +74,11 @@ export class AccountsController {
       { activities: true }
     );
 
-    if (!account || account?.activities.length > 0) {
+    const equityAwardCount = await this.prismaService.equityAward.count({
+      where: { accountId: id, userId }
+    });
+
+    if (!account || account.activities.length > 0 || equityAwardCount > 0) {
       throw new HttpException(
         getReasonPhrase(StatusCodes.FORBIDDEN),
         StatusCodes.FORBIDDEN

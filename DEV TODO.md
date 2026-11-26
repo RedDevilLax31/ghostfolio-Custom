@@ -37,8 +37,8 @@
 
 ## Account Types
 
-- [ ] Add RSU support
-- [ ] Add options support
+- [x] Add RSU support
+- [x] Add options support
 - [ ] Add proxy values for 401(k) holdings to map to current prices
 - [x] Add Platform selection (vanguard, Fidelity, JNJ 401k) 9% to 18% = 9% used
 - [x] Add Account type (Roth IRA, Taxable Brokerage, Traditional IRA, Roth 401K, Traditional 401K) 19% to 24% = 5% used

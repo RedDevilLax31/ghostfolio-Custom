@@ -40,6 +40,16 @@ export class TransformDataSourceInRequestInterceptor<
       });
     }
 
+    if (request.body?.equityAwards) {
+      request.body.equityAwards = request.body.equityAwards.map((award) => ({
+        ...award,
+        dataSource: transformDataSourceInRequest({
+          configurationService: this.configurationService,
+          dataSource: award.dataSource
+        })
+      }));
+    }
+
     if (this.configurationService.get('ENABLE_FEATURE_SUBSCRIPTION')) {
       for (const type of ['body', 'params', 'query']) {
         const dataSourceValue = request[type]?.dataSource;

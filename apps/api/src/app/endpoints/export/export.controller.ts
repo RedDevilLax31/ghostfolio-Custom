@@ -69,6 +69,10 @@ export class ExportController {
       draftsOnly,
       endDate,
       filters,
+      includeEquityAwards:
+        !this.request.headers['impersonation-id'] &&
+        !this.request.adminSwitchActorId &&
+        !this.request.impersonationOfBearerToken,
       startDate,
       userId: this.request.user.id,
       userSettings: this.request.user.settings.settings

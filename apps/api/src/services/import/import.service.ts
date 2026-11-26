@@ -1,3 +1,4 @@
+import { EquityAwardsService } from '@ghostfolio/api/app/endpoints/equity-awards/equity-awards.service';
 import { PortfolioService } from '@ghostfolio/api/app/portfolio/portfolio.service';
 import { getTagsWithDraftTag } from '@ghostfolio/api/helper/activity.helper';
 import { getMaskedGhostfolioDataSource } from '@ghostfolio/api/helper/data-source.helper';
@@ -9,6 +10,7 @@ import { DataProviderService } from '@ghostfolio/api/services/data-provider/data
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
 import { PlatformService } from '@ghostfolio/api/services/platform/platform.service';
+import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
 import { DataGatheringService } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.service';
 import { SymbolProfileService } from '@ghostfolio/api/services/symbol-profile/symbol-profile.service';
 import { TagService } from '@ghostfolio/api/services/tag/tag.service';
@@ -56,6 +58,18 @@ import { ImportValidationError } from './errors/import-validation.error';
 import { ImportDataDto } from './import-data.dto';
 import { AssetProfileToCreate } from './interfaces/asset-profile-to-create.interface';
 
+interface ImportOptions {
+  accountsWithBalancesDto: ImportDataDto['accounts'];
+  activitiesDto: ImportDataDto['activities'];
+  assetProfilesWithMarketDataDto: ImportDataDto['assetProfiles'];
+  equityAwardsDto?: ImportDataDto['equityAwards'];
+  includeSkipped?: boolean;
+  isDryRun?: boolean;
+  platformsDto: ImportDataDto['platforms'];
+  tagsDto: ImportDataDto['tags'];
+  user: UserWithSettings;
+}
+
 @Injectable()
 export class ImportService {
   public constructor(
@@ -70,7 +84,9 @@ export class ImportService {
     private readonly platformService: PlatformService,
     private readonly portfolioService: PortfolioService,
     private readonly symbolProfileService: SymbolProfileService,
-    private readonly tagService: TagService
+    private readonly tagService: TagService,
+    private readonly equityAwardsService: EquityAwardsService,
+    private readonly prismaService: PrismaService
   ) {}
 
   public async getDividends({
@@ -201,25 +217,29 @@ export class ImportService {
     return this.configurationService.get('MAX_ACTIVITIES_TO_IMPORT');
   }
 
-  public async import({
+  public async import(options: ImportOptions): Promise<Activity[]> {
+    const { activities } = await this.importInternal(options);
+    return activities;
+  }
+
+  public async importBackup(options: ImportOptions) {
+    return this.importInternal(options);
+  }
+
+  private async importInternal({
     accountsWithBalancesDto,
     activitiesDto,
     assetProfilesWithMarketDataDto,
+    equityAwardsDto = [],
     includeSkipped = false,
     isDryRun = false,
     platformsDto,
     tagsDto,
     user
-  }: {
-    accountsWithBalancesDto: ImportDataDto['accounts'];
-    activitiesDto: ImportDataDto['activities'];
-    assetProfilesWithMarketDataDto: ImportDataDto['assetProfiles'];
-    includeSkipped?: boolean;
-    isDryRun?: boolean;
-    platformsDto: ImportDataDto['platforms'];
-    tagsDto: ImportDataDto['tags'];
-    user: UserWithSettings;
-  }): Promise<Activity[]> {
+  }: ImportOptions): Promise<{
+    activities: Activity[];
+    equityAwards: { imported: number; skipped: number };
+  }> {
     const accountIdMapping: { [oldAccountId: string]: string } = {};
     const assetProfileSymbolMapping: { [oldSymbol: string]: string } = {};
     const ghostfolioDataSources = this.configurationService.get(
@@ -229,6 +249,72 @@ export class ImportService {
     const platformIdMapping: { [oldPlatformId: string]: string } = {};
     const tagIdMapping: { [oldTagId: string]: string } = {};
     const userCurrency = user.settings.settings.baseCurrency;
+    const existingAwardIds = new Set<string>();
+    const awardsToImport = [];
+    const existingAwardPricesToRestore: {
+      awardId: string;
+      date: Date;
+      marketPrice: number;
+      isCarriedForward: boolean;
+    }[] = [];
+    let skippedAwards = 0;
+
+    if (equityAwardsDto.length) {
+      const existingAwards = await this.prismaService.equityAward.findMany({
+        where: {
+          userId: user.id,
+          backupId: { in: equityAwardsDto.map(({ backupId }) => backupId) }
+        },
+        select: {
+          id: true,
+          backupId: true,
+          symbolProfile: { select: { dataSource: true, symbol: true } }
+        }
+      });
+      const existingAwardsByBackupId = new Map(
+        existingAwards.map((award) => [award.backupId, award])
+      );
+      for (const { backupId } of existingAwards) {
+        existingAwardIds.add(backupId);
+      }
+      for (const award of equityAwardsDto) {
+        this.equityAwardsService.validate(award);
+        if (existingAwardIds.has(award.backupId)) {
+          const existingAward = existingAwardsByBackupId.get(award.backupId);
+          if (existingAward && award.marketData?.length) {
+            if (
+              existingAward.symbolProfile.dataSource !== award.dataSource ||
+              existingAward.symbolProfile.symbol !== award.symbol
+            ) {
+              throw new ImportValidationError(
+                'Cannot restore price history because the existing award uses a different asset'
+              );
+            }
+            existingAwardPricesToRestore.push(
+              ...award.marketData.map(
+                ({ date, marketPrice, isCarriedForward }) => ({
+                  awardId: existingAward.id,
+                  date: new Date(`${date.slice(0, 10)}T00:00:00.000Z`),
+                  marketPrice,
+                  isCarriedForward
+                })
+              )
+            );
+          }
+          skippedAwards++;
+        } else {
+          existingAwardIds.add(award.backupId);
+          awardsToImport.push({ ...award });
+        }
+      }
+      for (const award of awardsToImport) {
+        await this.equityAwardsService.validateProviderAccess(
+          user.id,
+          award,
+          user.subscription
+        );
+      }
+    }
 
     // Validate the symbols before any data is persisted
     for (const [index, assetProfileWithMarketData] of (
@@ -298,7 +384,11 @@ export class ImportService {
     // Resolve the symbols with an ISIN to the symbol of the data provider
     // before the asset profiles are created and the duplicates are detected
     const assetProfileIdentifiersWithIsin: AssetProfileIdentifier[] = uniqBy(
-      [...(assetProfilesWithMarketDataDto ?? []), ...activitiesDto]
+      [
+        ...(assetProfilesWithMarketDataDto ?? []),
+        ...activitiesDto,
+        ...awardsToImport
+      ]
         .filter(({ dataSource, symbol }) => {
           return dataSource !== DataSource.MANUAL && isISIN(symbol);
         })
@@ -334,6 +424,12 @@ export class ImportService {
       for (const activity of activitiesDto) {
         if (activity.dataSource === dataSource && activity.symbol === symbol) {
           activity.symbol = resolvedSymbol;
+        }
+      }
+
+      for (const award of awardsToImport) {
+        if (award.dataSource === dataSource && award.symbol === symbol) {
+          award.symbol = resolvedSymbol;
         }
       }
 
@@ -759,6 +855,15 @@ export class ImportService {
       }
     }
 
+    for (const award of awardsToImport) {
+      if (award.dataSource === DataSource.MANUAL) {
+        award.symbol = assetProfileSymbolMapping[award.symbol] ?? award.symbol;
+      }
+      if (award.accountId) {
+        award.accountId = accountIdMapping[award.accountId] ?? award.accountId;
+      }
+    }
+
     const assetProfiles = await this.dataProviderService.validateActivities({
       activitiesDto,
       assetProfilesWithMarketDataDto,
@@ -815,6 +920,14 @@ export class ImportService {
       }
     }
 
+    for (const [index, { accountId }] of awardsToImport.entries()) {
+      if (accountId && !accounts.some(({ id }) => id === accountId)) {
+        throw new ImportValidationError(
+          `equityAwards.${index}.accountId ("${accountId}") is not valid`
+        );
+      }
+    }
+
     const tags = (await this.tagService.getTagsForUser(user.id)).map(
       ({ id, name }) => {
         return { id, name };
@@ -849,7 +962,8 @@ export class ImportService {
         marketDataObjects
       } of this.getAssetProfilesToCreate({
         activities: activitiesExtendedWithErrors,
-        assetProfiles: assetProfilesToCreate
+        assetProfiles: assetProfilesToCreate,
+        awardIdentifiers: awardsToImport
       })) {
         await this.symbolProfileService.add(assetProfile);
 
@@ -1040,7 +1154,29 @@ export class ImportService {
       });
     }
 
-    return activities;
+    if (!isDryRun) {
+      if (existingAwardPricesToRestore.length) {
+        await this.prismaService.equityAwardBackupPrice.createMany({
+          data: existingAwardPricesToRestore,
+          skipDuplicates: true
+        });
+      }
+      for (const award of awardsToImport) {
+        await this.equityAwardsService.save(
+          user.id,
+          award,
+          user.subscription,
+          undefined,
+          award.backupId,
+          award.marketData
+        );
+      }
+    }
+
+    return {
+      activities,
+      equityAwards: { imported: awardsToImport.length, skipped: skippedAwards }
+    };
   }
 
   private async extendActivitiesWithErrors({
@@ -1221,10 +1357,12 @@ export class ImportService {
 
   private getAssetProfilesToCreate({
     activities,
-    assetProfiles
+    assetProfiles,
+    awardIdentifiers = []
   }: {
     activities: Pick<Activity, 'assetProfile' | 'error'>[];
     assetProfiles: AssetProfileToCreate[];
+    awardIdentifiers?: AssetProfileIdentifier[];
   }) {
     const assetProfileIdentifiersToImport = new Set(
       activities
@@ -1235,6 +1373,9 @@ export class ImportService {
           return getAssetProfileIdentifier(assetProfile);
         })
     );
+    for (const award of awardIdentifiers) {
+      assetProfileIdentifiersToImport.add(getAssetProfileIdentifier(award));
+    }
 
     return assetProfiles.filter(({ assetProfile }) => {
       return assetProfileIdentifiersToImport.has(

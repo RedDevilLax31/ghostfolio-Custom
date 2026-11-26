@@ -42,13 +42,15 @@ export class MarketDataService {
 
   public async getLatest({
     dataSource,
-    symbol
-  }: AssetProfileIdentifier): Promise<MarketData | null> {
+    symbol,
+    asOf
+  }: AssetProfileIdentifier & { asOf?: Date }): Promise<MarketData | null> {
     return this.prismaService.marketData.findFirst({
       orderBy: [{ date: 'desc' }],
       where: {
         dataSource,
-        symbol
+        symbol,
+        ...(asOf ? { date: { lte: asOf } } : {})
       }
     });
   }

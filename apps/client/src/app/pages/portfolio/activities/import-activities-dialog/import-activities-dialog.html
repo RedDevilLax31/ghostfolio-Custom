@@ -173,6 +173,18 @@
                 {{ importedCount }} activities were imported.
               </div>
             }
+            @if (equityAwardsPreview) {
+              <p i18n>
+                Equity awards: {{ equityAwardsPreview.imported }} to restore,
+                {{ equityAwardsPreview.skipped }} already present.
+              </p>
+            }
+            @if (equityAwardsResult) {
+              <p i18n>
+                Equity awards restored: {{ equityAwardsResult.imported }};
+                already present: {{ equityAwardsResult.skipped }}.
+              </p>
+            }
             @if (skippedRowsFileContent) {
               <button mat-button type="button" (click)="downloadSkippedRows()">
                 <span i18n>Download skipped rows</span>
@@ -242,7 +254,10 @@
               class="ms-1"
               color="primary"
               mat-flat-button
-              [disabled]="!selectedActivities?.length || isSubmitting()"
+              [disabled]="
+                (!selectedActivities?.length && !equityAwards.length) ||
+                isSubmitting()
+              "
               (click)="onImportActivities()"
             >
               <ng-container i18n>Import</ng-container>

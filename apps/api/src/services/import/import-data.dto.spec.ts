@@ -1,7 +1,7 @@
 import { COMMENT_MAXIMUM_LENGTH } from '@ghostfolio/common/config';
 
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
-import { DataSource, Type } from '@prisma/client';
+import { DataSource, EquityAwardType, Type } from '@prisma/client';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -25,6 +25,79 @@ function loadImportData(directory: string, fileName: string): ImportDataDto {
 }
 
 describe('ImportDataDto', () => {
+  it('validates nested award backups instead of accepting malformed grants', async () => {
+    const award = {
+      backupId: '4a42a6c4-3c3b-4aba-8bbb-96a483dce66c',
+      employer: 'Example',
+      type: EquityAwardType.RSU,
+      dataSource: DataSource.YAHOO,
+      symbol: 'ABC',
+      grantDate: '2024-01-01',
+      quantity: 10,
+      grantPrice: 0,
+      vesting: [{ date: '2025-01-01', quantity: 5 }],
+      adjustments: [],
+      marketData: [
+        { date: '2024-01-01', marketPrice: 10, isCarriedForward: false }
+      ]
+    };
+    const metadata = { metatype: ImportDataDto, type: 'body' } as const;
+    await expect(
+      validationPipe.transform(
+        { activities: [], equityAwards: [award] },
+        metadata
+      )
+    ).resolves.toBeInstanceOf(ImportDataDto);
+    await expect(
+      validationPipe.transform(
+        {
+          activities: [],
+          equityAwards: [
+            { ...award, vesting: [{ date: '2025-02-30', quantity: -1 }] }
+          ]
+        },
+        metadata
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      validationPipe.transform(
+        {
+          activities: [],
+          equityAwards: [
+            {
+              ...award,
+              marketData: [
+                { date: '2024-01-01', marketPrice: 1, isCarriedForward: false },
+                {
+                  date: '2024-01-01T00:00:00.000Z',
+                  marketPrice: 2,
+                  isCarriedForward: false
+                }
+              ]
+            }
+          ]
+        },
+        metadata
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      validationPipe.transform(
+        {
+          activities: [],
+          equityAwards: [
+            {
+              ...award,
+              marketData: [
+                { date: '2024-01-01', marketPrice: -1, isCarriedForward: false }
+              ]
+            }
+          ]
+        },
+        metadata
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('accepts sample.json', async () => {
     await expect(
       validationPipe.transform(loadImportData('ok', 'sample.json'), {

@@ -1,4 +1,4 @@
-## Restart Docker
+## Restart Docker -HTTP 500 error
 
 systemctl --user restart docker-desktop
 
@@ -17,3 +17,10 @@ Open https://localhost:4200/en in your browser
 git status - ensure everying is clean and commited
 git checkout main - ensure working from main branch
 git merge upstream/main - pulls in upstream commits and shows merge conflicts
+
+## Failed Git Commit ghostfolio@3.100.0 affected:lint error
+
+npx nx affected:lint --fix
+npm run format:write
+
+npx nx affected:lint -- if top line doesnt work

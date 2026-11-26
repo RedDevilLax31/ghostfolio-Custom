@@ -17,6 +17,7 @@ import { addIcons } from 'ionicons';
 import {
   analyticsOutline,
   calculatorOutline,
+  giftOutline,
   pieChartOutline,
   scanOutline,
   swapVerticalOutline
@@ -62,6 +63,12 @@ export class PortfolioPageComponent {
                 internalRoutes.portfolio.subRoutes.allocations.routerLink
             },
             {
+              iconName: 'gift-outline',
+              label: internalRoutes.portfolio.subRoutes.equityAwards.title,
+              routerLink:
+                internalRoutes.portfolio.subRoutes.equityAwards.routerLink
+            },
+            {
               iconName: 'calculator-outline',
               label: internalRoutes.portfolio.subRoutes.fire.title,
               routerLink: internalRoutes.portfolio.subRoutes.fire.routerLink
@@ -81,6 +88,7 @@ export class PortfolioPageComponent {
     addIcons({
       analyticsOutline,
       calculatorOutline,
+      giftOutline,
       pieChartOutline,
       scanOutline,
       swapVerticalOutline

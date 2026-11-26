@@ -21,7 +21,8 @@ describe('ImportController', () => {
     logError = jest.spyOn(Logger.prototype, 'error').mockImplementation();
 
     importService = {
-      import: jest.fn()
+      import: jest.fn(),
+      importBackup: jest.fn()
     } as unknown as ImportService;
 
     importController = new ImportController(importService, {
@@ -34,6 +35,42 @@ describe('ImportController', () => {
   });
 
   describe('import', () => {
+    it.each(['false', 'true'])(
+      'returns award restore counts (dryRun=%s)',
+      async (dryRun) => {
+        jest.mocked(importService.importBackup).mockResolvedValue({
+          activities: [],
+          equityAwards: { imported: 1, skipped: 0 }
+        });
+        await expect(
+          importController.import(
+            { ...importData, equityAwards: [{}] } as ImportDataDto,
+            dryRun
+          )
+        ).resolves.toMatchObject({
+          equityAwards: { imported: 1, skipped: 0 }
+        });
+        expect(importService.import).not.toHaveBeenCalled();
+        expect(importService.importBackup).toHaveBeenCalledWith(
+          expect.objectContaining({ isDryRun: dryRun === 'true' })
+        );
+      }
+    );
+
+    it('refuses award restore while impersonating', async () => {
+      importController = new ImportController(importService, {
+        headers: { 'impersonation-id': 'other-user' },
+        user: { permissions: [permissions.createAccount] }
+      } as unknown as RequestWithUser);
+      await expect(
+        importController.import({
+          ...importData,
+          equityAwards: [{}]
+        } as ImportDataDto)
+      ).rejects.toMatchObject({ status: StatusCodes.FORBIDDEN });
+      expect(importService.importBackup).not.toHaveBeenCalled();
+    });
+
     it('returns submission-time duplicates separately from created activities', async () => {
       const created = { id: 'created', importIndex: 0 } as Activity;
       const duplicate = {

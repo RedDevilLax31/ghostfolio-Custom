@@ -50,6 +50,7 @@ import { BenchmarksModule } from './endpoints/benchmarks/benchmarks.module';
 import { CacheModule } from './endpoints/cache/cache.module';
 import { GhostfolioModule } from './endpoints/data-providers/ghostfolio/ghostfolio.module';
 import { ExchangeRatesModule } from './endpoints/exchange-rates/exchange-rates.module';
+import { EquityAwardsModule } from './endpoints/equity-awards/equity-awards.module';
 import { ExportModule } from './endpoints/export/export.module';
 import { HealthModule } from './endpoints/health/health.module';
 import { ImportModule } from './endpoints/import/import.module';
@@ -120,6 +121,7 @@ import { PortfolioModule } from './portfolio/portfolio.module';
     EventsModule,
     ExchangeRateDataModule,
     ExchangeRatesModule,
+    EquityAwardsModule,
     ExportModule,
     GhostfolioModule,
     HealthModule,

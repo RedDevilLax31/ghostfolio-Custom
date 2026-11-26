@@ -23,6 +23,7 @@ jest.mock('@ghostfolio/client/services/user/user.service', () => ({
 describe('GfImportActivitiesDialogComponent', () => {
   let component: GfImportActivitiesDialogComponent;
   const importSelectedActivities = jest.fn();
+  const importJson = jest.fn();
   const importXlsx = jest.fn();
   const importFidelityCsv = jest.fn();
   const getSkippedRowsCsv = jest.fn((rows: Record<string, unknown>[]) =>
@@ -60,6 +61,7 @@ describe('GfImportActivitiesDialogComponent', () => {
           useValue: {
             getSkippedRowsCsv,
             importFidelityCsv,
+            importJson,
             importSelectedActivities,
             importXlsx
           }
@@ -74,6 +76,59 @@ describe('GfImportActivitiesDialogComponent', () => {
     component = TestBed.createComponent(
       GfImportActivitiesDialogComponent
     ).componentInstance;
+  });
+
+  it('previews and submits an award-only JSON backup', async () => {
+    const awards = [
+      {
+        backupId: 'award',
+        marketData: [
+          { date: '2024-01-01', marketPrice: 12, isCarriedForward: false }
+        ]
+      }
+    ];
+    importJson.mockResolvedValueOnce({
+      activities: [],
+      equityAwards: { imported: 1, skipped: 0 }
+    });
+    importSelectedActivities.mockResolvedValueOnce({
+      activities: [],
+      equityAwards: { imported: 1, skipped: 0 }
+    });
+    const file = new File(
+      [
+        JSON.stringify({
+          activities: [],
+          equityAwards: awards
+        })
+      ],
+      'backup.json',
+      { type: 'application/json' }
+    );
+    let finish: () => void;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+
+    await component['handleFile']({
+      file,
+      stepper: { next: () => finish() } as unknown as MatStepper
+    });
+    await finished;
+
+    expect(importJson).toHaveBeenCalledWith(
+      expect.objectContaining({ equityAwards: awards, isDryRun: true })
+    );
+    expect(component['equityAwardsPreview']).toEqual({
+      imported: 1,
+      skipped: 0
+    });
+
+    await component['onImportActivities']();
+    expect(importSelectedActivities).toHaveBeenCalledWith(
+      expect.objectContaining({ equityAwards: awards, activities: [] })
+    );
+    expect(close).toHaveBeenCalledWith({ withRefresh: true });
   });
 
   it('exports duplicate preview rows and excludes them from selection', () => {

@@ -5,6 +5,7 @@ import {
   CreatePlatformDto,
   CreateTagDto
 } from '@ghostfolio/common/dtos';
+import { EquityAwardBackupDto } from '@ghostfolio/common/dtos';
 
 import { Type } from 'class-transformer';
 import { IsArray, IsOptional, ValidateNested } from 'class-validator';
@@ -26,6 +27,12 @@ export class ImportDataDto {
   @Type(() => CreateAssetProfileWithMarketDataDto)
   @ValidateNested({ each: true })
   assetProfiles?: CreateAssetProfileWithMarketDataDto[];
+
+  @IsArray()
+  @IsOptional()
+  @Type(() => EquityAwardBackupDto)
+  @ValidateNested({ each: true })
+  equityAwards?: EquityAwardBackupDto[];
 
   @IsArray()
   @IsOptional()

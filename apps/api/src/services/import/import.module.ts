@@ -1,3 +1,4 @@
+import { EquityAwardsModule } from '@ghostfolio/api/app/endpoints/equity-awards/equity-awards.module';
 import { PortfolioModule } from '@ghostfolio/api/app/portfolio/portfolio.module';
 import { AccountModule } from '@ghostfolio/api/services/account/account.module';
 import { ActivitiesModule } from '@ghostfolio/api/services/activities/activities.module';
@@ -7,6 +8,7 @@ import { DataProviderModule } from '@ghostfolio/api/services/data-provider/data-
 import { ExchangeRateDataModule } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.module';
 import { MarketDataModule } from '@ghostfolio/api/services/market-data/market-data.module';
 import { PlatformModule } from '@ghostfolio/api/services/platform/platform.module';
+import { PrismaModule } from '@ghostfolio/api/services/prisma/prisma.module';
 import { DataGatheringQueueModule } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.module';
 import { SymbolProfileModule } from '@ghostfolio/api/services/symbol-profile/symbol-profile.module';
 import { TagModule } from '@ghostfolio/api/services/tag/tag.module';
@@ -25,8 +27,10 @@ import { ImportService } from './import.service';
     DataGatheringQueueModule,
     DataProviderModule,
     ExchangeRateDataModule,
+    EquityAwardsModule,
     MarketDataModule,
     PlatformModule,
+    PrismaModule,
     PortfolioModule,
     SymbolProfileModule,
     TagModule

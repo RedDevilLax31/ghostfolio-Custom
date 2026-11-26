@@ -379,7 +379,12 @@ export class ActivitiesService {
       return id === symbolProfile.id;
     });
 
+    const equityAwardCount = await this.prismaService.equityAward.count({
+      where: { symbolProfileId: activity.symbolProfileId }
+    });
+
     if (
+      equityAwardCount === 0 &&
       canDeleteAssetProfile({
         isBenchmark,
         activitiesCount: symbolProfile.activitiesCount,
@@ -461,7 +466,12 @@ export class ActivitiesService {
         }
       );
 
+      const equityAwardCount = await this.prismaService.equityAward.count({
+        where: { symbolProfileId: id }
+      });
+
       if (
+        equityAwardCount === 0 &&
         canDeleteAssetProfile({
           activitiesCount,
           isBenchmark,

@@ -1,3 +1,4 @@
+import { EquityAwardsSummaryComponent } from '@ghostfolio/client/components/equity-awards-summary/equity-awards-summary.component';
 import { GfPortfolioSummaryComponent } from '@ghostfolio/client/components/portfolio-summary/portfolio-summary.component';
 import { ImpersonationStorageService } from '@ghostfolio/client/services/impersonation-storage.service';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
@@ -22,7 +23,11 @@ import { switchMap } from 'rxjs';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [GfPortfolioSummaryComponent, MatCardModule],
+  imports: [
+    EquityAwardsSummaryComponent,
+    GfPortfolioSummaryComponent,
+    MatCardModule
+  ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   selector: 'gf-home-summary',
   styleUrls: ['./home-summary.scss'],

@@ -30,6 +30,14 @@ export const routes: Routes = [
           import('./fire/fire-page.routes').then((m) => m.routes)
       },
       {
+        path: internalRoutes.portfolio.subRoutes.equityAwards.path,
+        loadComponent: () =>
+          import('./equity-awards/equity-awards-page.component').then(
+            (m) => m.EquityAwardsPageComponent
+          ),
+        title: internalRoutes.portfolio.subRoutes.equityAwards.title
+      },
+      {
         path: internalRoutes.portfolio.subRoutes.xRay.path,
         loadChildren: () =>
           import('./x-ray/x-ray-page.routes').then((m) => m.routes)

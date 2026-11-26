@@ -2,6 +2,7 @@ import { environment } from '@ghostfolio/api/environments/environment';
 import { AccountService } from '@ghostfolio/api/services/account/account.service';
 import { ActivitiesService } from '@ghostfolio/api/services/activities/activities.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
+import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
 import { TagService } from '@ghostfolio/api/services/tag/tag.service';
 import {
   ExportResponse,
@@ -10,7 +11,12 @@ import {
 } from '@ghostfolio/common/interfaces';
 
 import { Injectable } from '@nestjs/common';
-import { Platform, Prisma, Type as ActivityType } from '@prisma/client';
+import {
+  DataSource,
+  Platform,
+  Prisma,
+  Type as ActivityType
+} from '@prisma/client';
 import { groupBy, uniqBy } from 'lodash-es';
 
 @Injectable()
@@ -19,7 +25,8 @@ export class ExportService {
     private readonly accountService: AccountService,
     private readonly activitiesService: ActivitiesService,
     private readonly marketDataService: MarketDataService,
-    private readonly tagService: TagService
+    private readonly tagService: TagService,
+    private readonly prismaService: PrismaService
   ) {}
 
   public async export({
@@ -28,6 +35,7 @@ export class ExportService {
     draftsOnly,
     endDate,
     filters,
+    includeEquityAwards = false,
     startDate,
     userId,
     userSettings
@@ -37,6 +45,7 @@ export class ExportService {
     draftsOnly?: boolean;
     endDate?: Date;
     filters?: Filter[];
+    includeEquityAwards?: boolean;
     startDate?: Date;
     userId: string;
     userSettings: UserSettings;
@@ -83,6 +92,19 @@ export class ExportService {
       filters?.length > 0 ||
       !!endDate ||
       !!startDate;
+
+    const equityAwards =
+      includeEquityAwards && !isFilteredExport
+        ? await this.prismaService.equityAward.findMany({
+            where: { userId },
+            include: {
+              symbolProfile: true,
+              vesting: true,
+              adjustments: true,
+              backupPrices: true
+            }
+          })
+        : [];
 
     const accounts = (
       await this.accountService.accounts({
@@ -144,13 +166,12 @@ export class ExportService {
       );
 
     const customAssetProfiles = uniqBy(
-      activities
-        .map(({ assetProfile }) => {
-          return assetProfile;
-        })
-        .filter(({ userId: assetProfileUserId }) => {
-          return assetProfileUserId === userId;
-        }),
+      [
+        ...activities.map(({ assetProfile }) => assetProfile),
+        ...equityAwards.map(({ symbolProfile }) => symbolProfile)
+      ].filter(({ userId: assetProfileUserId }) => {
+        return assetProfileUserId === userId;
+      }),
       ({ id }) => {
         return id;
       }
@@ -163,13 +184,33 @@ export class ExportService {
             await this.marketDataService.marketDataItems({
               where: { dataSource, symbol }
             })
-          ).map(({ date, marketPrice }) => ({
+          ).map(({ date, isCarriedForward, marketPrice }) => ({
             date: date.toISOString(),
+            isCarriedForward,
             marketPrice
           }));
 
           return [id, marketData] as const;
         })
+      )
+    );
+
+    const publicAwardMarketData = Object.fromEntries(
+      await Promise.all(
+        uniqBy(
+          equityAwards
+            .map(({ symbolProfile }) => symbolProfile)
+            .filter(({ dataSource }) => dataSource !== DataSource.MANUAL),
+          'id'
+        ).map(
+          async ({ dataSource, id, symbol }) =>
+            [
+              id,
+              await this.marketDataService.marketDataItems({
+                where: { dataSource, symbol }
+              })
+            ] as const
+        )
       )
     );
 
@@ -196,6 +237,69 @@ export class ExportService {
 
     return {
       meta: { date: new Date().toISOString(), version: environment.version },
+      ...(includeEquityAwards && !isFilteredExport
+        ? {
+            equityAwards: equityAwards.map((award) => {
+              const restoredDays = new Set(
+                award.backupPrices
+                  .filter(({ isCarriedForward }) => !isCarriedForward)
+                  .map(({ date }) => date.toISOString().slice(0, 10))
+              );
+              return {
+                backupId: award.backupId,
+                accountId: award.accountId,
+                employer: award.employer,
+                type: award.type,
+                grantDate: award.grantDate.toISOString(),
+                quantity: award.quantity,
+                grantPrice: award.grantPrice,
+                strikePrice: award.strikePrice,
+                expirationDate: award.expirationDate?.toISOString() ?? null,
+                comment: award.comment,
+                dataSource: award.symbolProfile.dataSource,
+                symbol: award.symbolProfile.symbol,
+                ...(award.symbolProfile.dataSource !== DataSource.MANUAL
+                  ? {
+                      marketData: [
+                        ...new Map(
+                          [
+                            ...award.backupPrices,
+                            ...publicAwardMarketData[
+                              award.symbolProfile.id
+                            ].filter(
+                              ({ date, isCarriedForward }) =>
+                                !isCarriedForward ||
+                                !restoredDays.has(
+                                  date.toISOString().slice(0, 10)
+                                )
+                            )
+                          ].map(({ date, isCarriedForward, marketPrice }) => [
+                            date.toISOString().slice(0, 10),
+                            {
+                              date: date.toISOString(),
+                              isCarriedForward,
+                              marketPrice
+                            }
+                          ])
+                        ).values()
+                      ]
+                    }
+                  : {}),
+                vesting: award.vesting.map(({ date, quantity }) => ({
+                  date: date.toISOString(),
+                  quantity
+                })),
+                adjustments: award.adjustments.map(
+                  ({ date, quantity, type }) => ({
+                    date: date.toISOString(),
+                    quantity,
+                    type
+                  })
+                )
+              };
+            })
+          }
+        : {}),
       accounts,
       assetProfiles: customAssetProfiles.map(
         ({

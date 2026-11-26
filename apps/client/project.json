@@ -95,61 +95,61 @@
       },
       "configurations": {
         "development-ca": {
-          "baseHref": "/ca/",
           "localize": ["ca"]
         },
         "development-de": {
-          "baseHref": "/de/",
           "localize": ["de"]
         },
         "development-en": {
-          "baseHref": "/en/",
           "localize": ["en"]
         },
         "development-es": {
-          "baseHref": "/es/",
           "localize": ["es"]
         },
         "development-fr": {
-          "baseHref": "/fr/",
           "localize": ["fr"]
         },
         "development-it": {
-          "baseHref": "/it/",
           "localize": ["it"]
         },
         "development-ja": {
-          "baseHref": "/ja/",
           "localize": ["ja"]
         },
         "development-ko": {
-          "baseHref": "/ko/",
           "localize": ["ko"]
         },
         "development-nl": {
-          "baseHref": "/nl/",
           "localize": ["nl"]
         },
         "development-pl": {
-          "baseHref": "/pl/",
           "localize": ["pl"]
         },
         "development-pt": {
-          "baseHref": "/pt/",
           "localize": ["pt"]
         },
         "development-tr": {
-          "baseHref": "/tr/",
           "localize": ["tr"]
         },
         "development-uk": {
-          "baseHref": "/uk/",
           "localize": ["uk"]
         },
         "development-zh": {
-          "baseHref": "/zh/",
           "localize": ["zh"]
         },
+        "serve-ca": { "baseHref": "/ca/" },
+        "serve-de": { "baseHref": "/de/" },
+        "serve-en": { "baseHref": "/en/" },
+        "serve-es": { "baseHref": "/es/" },
+        "serve-fr": { "baseHref": "/fr/" },
+        "serve-it": { "baseHref": "/it/" },
+        "serve-ja": { "baseHref": "/ja/" },
+        "serve-ko": { "baseHref": "/ko/" },
+        "serve-nl": { "baseHref": "/nl/" },
+        "serve-pl": { "baseHref": "/pl/" },
+        "serve-pt": { "baseHref": "/pt/" },
+        "serve-tr": { "baseHref": "/tr/" },
+        "serve-uk": { "baseHref": "/uk/" },
+        "serve-zh": { "baseHref": "/zh/" },
         "production": {
           "budgets": [
             {
@@ -225,46 +225,46 @@
       },
       "configurations": {
         "development-ca": {
-          "buildTarget": "client:build:development-ca"
+          "buildTarget": "client:build:development-ca,serve-ca"
         },
         "development-de": {
-          "buildTarget": "client:build:development-de"
+          "buildTarget": "client:build:development-de,serve-de"
         },
         "development-en": {
-          "buildTarget": "client:build:development-en"
+          "buildTarget": "client:build:development-en,serve-en"
         },
         "development-es": {
-          "buildTarget": "client:build:development-es"
+          "buildTarget": "client:build:development-es,serve-es"
         },
         "development-fr": {
-          "buildTarget": "client:build:development-fr"
+          "buildTarget": "client:build:development-fr,serve-fr"
         },
         "development-it": {
-          "buildTarget": "client:build:development-it"
+          "buildTarget": "client:build:development-it,serve-it"
         },
         "development-ja": {
-          "buildTarget": "client:build:development-ja"
+          "buildTarget": "client:build:development-ja,serve-ja"
         },
         "development-ko": {
-          "buildTarget": "client:build:development-ko"
+          "buildTarget": "client:build:development-ko,serve-ko"
         },
         "development-nl": {
-          "buildTarget": "client:build:development-nl"
+          "buildTarget": "client:build:development-nl,serve-nl"
         },
         "development-pl": {
-          "buildTarget": "client:build:development-pl"
+          "buildTarget": "client:build:development-pl,serve-pl"
         },
         "development-pt": {
-          "buildTarget": "client:build:development-pt"
+          "buildTarget": "client:build:development-pt,serve-pt"
         },
         "development-tr": {
-          "buildTarget": "client:build:development-tr"
+          "buildTarget": "client:build:development-tr,serve-tr"
         },
         "development-uk": {
-          "buildTarget": "client:build:development-uk"
+          "buildTarget": "client:build:development-uk,serve-uk"
         },
         "development-zh": {
-          "buildTarget": "client:build:development-zh"
+          "buildTarget": "client:build:development-zh,serve-zh"
         },
         "production": {
           "buildTarget": "client:build:production"

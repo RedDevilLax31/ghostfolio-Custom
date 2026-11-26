@@ -675,8 +675,11 @@ export class UserService {
       });
     } catch {}
 
-    return this.prismaService.user.delete({
-      where
+    return this.prismaService.$transaction(async (prisma) => {
+      if (where.id) {
+        await prisma.equityAward.deleteMany({ where: { userId: where.id } });
+      }
+      return prisma.user.delete({ where });
     });
   }
 

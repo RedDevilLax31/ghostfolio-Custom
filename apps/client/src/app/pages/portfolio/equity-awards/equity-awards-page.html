@@ -1,0 +1,287 @@
+<div class="container">
+  <h1 class="h3 text-center" i18n>Equity Awards</h1>
+  <p i18n>
+    Awards are tracked separately from your portfolio. Record deliveries,
+    exercises and forfeitures here; brokerage activities are not matched
+    automatically.
+  </p>
+  @if (hasImpersonation()) {
+    <p i18n>Equity awards are available only to their owner.</p>
+  } @else {
+    @if (error()) {
+      <p class="text-danger" role="alert">{{ error() }}</p>
+    }
+    @if (!editing()) {
+      <button color="primary" i18n mat-flat-button (click)="edit()">
+        Add award
+      </button>
+      @if (!loading() && awards().length === 0) {
+        <p class="mt-3" i18n>No equity awards yet.</p>
+      }
+      @for (award of awards(); track award.id) {
+        <mat-card appearance="outlined" class="my-3">
+          <mat-card-header>
+            <mat-card-title
+              >{{ award.employer }} — {{ award.symbolProfile.symbol }} ({{
+                award.type
+              }})</mat-card-title
+            >
+          </mat-card-header>
+          <mat-card-content>
+            <p>
+              <span i18n>Granted</span>: {{ award.quantity }} ·
+              <span i18n>Remaining</span>: {{ award.remaining }} ·
+              <span i18n>Unscheduled</span>: {{ unscheduled(award) }}
+            </p>
+            <p>
+              <span i18n>Grant date</span>:
+              {{ award.grantDate | date: 'mediumDate' : 'UTC' }} ·
+              <span i18n>Grant price</span>:
+              @if (presentationMode.isEnabled()) {
+                <span>••••</span>
+              } @else {
+                {{ award.grantPrice }} {{ award.symbolProfile.currency }}
+              }
+            </p>
+            @if (award.type === 'OPTION') {
+              <p>
+                <span i18n>Strike price</span>:
+                @if (presentationMode.isEnabled()) {
+                  <span>••••</span>
+                } @else {
+                  {{ award.strikePrice }} {{ award.symbolProfile.currency }}
+                }
+                · <span i18n>Expiration</span>:
+                {{ award.expirationDate | date: 'mediumDate' : 'UTC' }}
+                @if (award.expired) {
+                  <strong i18n>Expired</strong>
+                }
+              </p>
+            }
+            <p>
+              <span i18n>Share price</span>:
+              @if (award.marketPrice !== null) {
+                @if (presentationMode.isEnabled()) {
+                  <span>••••</span>
+                } @else {
+                  {{ award.marketPrice }} {{ award.symbolProfile.currency }}
+                }
+                @if (award.priceDate) {
+                  (<span i18n>as of</span>
+                  {{ award.priceDate | date: 'mediumDate' : 'UTC' }})
+                }
+              } @else {
+                <span i18n>Unavailable</span>
+              }
+            </p>
+            @if (award.value !== null) {
+              <gf-value
+                [isCurrency]="true"
+                [unit]="award.symbolProfile.currency"
+                [value]="award.value"
+                ><span i18n
+                  >Remaining award value (options: intrinsic value)</span
+                ></gf-value
+              >
+            } @else {
+              <p i18n>Award value unavailable</p>
+            }
+            <h2 class="h6 mt-3" i18n>Scheduled vesting</h2>
+            @if (nextVestingDate(award); as nextDate) {
+              <p>
+                <strong i18n>Next scheduled vesting</strong>:
+                {{ nextDate | date: 'mediumDate' : 'UTC' }}
+              </p>
+            } @else {
+              <p i18n>No upcoming scheduled vesting dates.</p>
+            }
+            @for (vesting of award.vesting; track $index) {
+              <div>
+                {{ vesting.date | date: 'mediumDate' : 'UTC' }}:
+                {{ vesting.quantity }}
+              </div>
+            }
+            <h2 class="h6 mt-3" i18n>Manual adjustments</h2>
+            @for (adjustment of award.adjustments; track $index) {
+              <div>
+                {{ adjustment.date | date: 'mediumDate' : 'UTC' }}:
+                {{ adjustment.quantity }} ({{ adjustment.type }})
+              </div>
+            }
+          </mat-card-content>
+          <mat-card-actions>
+            <button i18n mat-button (click)="edit(award)">Edit</button>
+            <button i18n mat-button (click)="remove(award.id)">Delete</button>
+          </mat-card-actions>
+        </mat-card>
+      }
+    } @else if (presentationMode.isEnabled()) {
+      <p i18n>
+        Turn off Hide monetary values in Settings to edit monetary data.
+      </p>
+      <button i18n mat-button type="button" (click)="editing.set(false)">
+        Cancel
+      </button>
+    } @else {
+      <form class="mt-3" [formGroup]="form" (ngSubmit)="submit()">
+        <mat-form-field appearance="outline" class="w-100">
+          <mat-label i18n>Award type</mat-label>
+          <mat-select formControlName="type">
+            <mat-option i18n value="RSU">Restricted stock units</mat-option>
+            <mat-option i18n value="OPTION">Stock options</mat-option>
+          </mat-select>
+          <mat-error i18n>Select an award type.</mat-error>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="w-100">
+          <mat-label i18n>Employer</mat-label
+          ><input formControlName="employer" matInput />
+          <mat-error i18n>Enter an employer (up to 200 characters).</mat-error>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="w-100">
+          <mat-label i18n>Underlying stock</mat-label>
+          <gf-symbol-autocomplete formControlName="symbol" />
+          <mat-error i18n>Select a stock from the search results.</mat-error>
+        </mat-form-field>
+        <gf-account-selector
+          formControlName="accountId"
+          [accounts]="user()?.accounts ?? []"
+          [hasNullOption]="true"
+          [label]="labelAccount"
+        />
+        <mat-form-field appearance="outline" class="w-100">
+          <mat-label i18n>Grant date</mat-label
+          ><input formControlName="grantDate" matInput type="date" />
+          <mat-error i18n>Enter a grant date.</mat-error>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="w-100">
+          <mat-label i18n>Granted quantity</mat-label
+          ><input formControlName="quantity" matInput min="0" type="number" />
+          <mat-error i18n>Enter a quantity of at least 0.00000001.</mat-error>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="w-100">
+          <mat-label i18n>Grant price per share</mat-label
+          ><input formControlName="grantPrice" matInput min="0" type="number" />
+          <mat-error i18n>Enter a nonnegative grant price.</mat-error>
+        </mat-form-field>
+        @if (form.controls.type.value === 'OPTION') {
+          <mat-form-field appearance="outline" class="w-100">
+            <mat-label i18n>Strike price per share</mat-label
+            ><input
+              formControlName="strikePrice"
+              matInput
+              min="0"
+              type="number"
+            />
+            <mat-error i18n>Enter a nonnegative strike price.</mat-error>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="w-100">
+            <mat-label i18n>Expiration date</mat-label
+            ><input formControlName="expirationDate" matInput type="date" />
+            <mat-error i18n>Enter an expiration date.</mat-error>
+          </mat-form-field>
+        }
+        <mat-form-field appearance="outline" class="w-100">
+          <mat-label i18n>Notes</mat-label
+          ><textarea formControlName="comment" matInput></textarea>
+        </mat-form-field>
+        <h2 class="h5" i18n>Vesting schedule</h2>
+        <div formArrayName="vesting">
+          @for (row of vesting.controls; track row; let i = $index) {
+            <div class="d-flex gap-2" [formGroupName]="i">
+              <mat-form-field appearance="outline">
+                <mat-label i18n>Date</mat-label>
+                <input formControlName="date" matInput type="date" />
+                <mat-error i18n>Enter a vesting date.</mat-error>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label i18n>Quantity</mat-label>
+                <input
+                  formControlName="quantity"
+                  matInput
+                  min="0"
+                  type="number"
+                />
+                <mat-error i18n
+                  >Enter a quantity of at least 0.00000001.</mat-error
+                >
+              </mat-form-field>
+              <button
+                i18n
+                mat-button
+                type="button"
+                (click)="vesting.removeAt(i)"
+              >
+                Remove
+              </button>
+            </div>
+          }
+        </div>
+        <button i18n mat-button type="button" (click)="addVesting()">
+          Add vesting date
+        </button>
+        <h2 class="h5 mt-3" i18n>Delivery, exercise and forfeiture</h2>
+        <div formArrayName="adjustments">
+          @for (row of adjustments.controls; track row; let i = $index) {
+            <div class="d-flex gap-2" [formGroupName]="i">
+              <mat-form-field appearance="outline">
+                <mat-label i18n>Date</mat-label>
+                <input formControlName="date" matInput type="date" />
+                <mat-error i18n>Enter an adjustment date.</mat-error>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label i18n>Quantity</mat-label>
+                <input
+                  formControlName="quantity"
+                  matInput
+                  min="0"
+                  type="number"
+                />
+                <mat-error i18n
+                  >Enter a quantity of at least 0.00000001.</mat-error
+                >
+              </mat-form-field>
+              <mat-form-field appearance="outline"
+                ><mat-label i18n>Type</mat-label>
+                <mat-select formControlName="type">
+                  @if (form.controls.type.value === 'RSU') {
+                    <mat-option i18n value="DELIVERED">Delivered</mat-option>
+                  }
+                  @if (form.controls.type.value === 'OPTION') {
+                    <mat-option i18n value="EXERCISED">Exercised</mat-option>
+                  }
+                  <mat-option i18n value="FORFEITED">Forfeited</mat-option>
+                </mat-select>
+                <mat-error i18n>Select an adjustment type.</mat-error>
+              </mat-form-field>
+              <button
+                i18n
+                mat-button
+                type="button"
+                (click)="adjustments.removeAt(i)"
+              >
+                Remove
+              </button>
+            </div>
+          }
+        </div>
+        <button i18n mat-button type="button" (click)="addAdjustment()">
+          Add adjustment
+        </button>
+        <div class="mt-3">
+          <button
+            color="primary"
+            i18n
+            mat-flat-button
+            type="submit"
+            [disabled]="loading()"
+          >
+            Save
+          </button>
+          <button i18n mat-button type="button" (click)="editing.set(false)">
+            Cancel
+          </button>
+        </div>
+      </form>
+    }
+  }
+</div>

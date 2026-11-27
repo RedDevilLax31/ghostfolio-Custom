@@ -1,6 +1,5 @@
 <div class="container">
   <h1 class="d-none d-sm-block h3 mb-3 text-center" i18n>Analysis</h1>
-  <gf-equity-awards-summary [showHistory]="true" />
   @if (user?.settings?.isExperimentalFeatures) {
     <div class="mb-3 row">
       <div class="col-lg">
@@ -588,4 +587,5 @@
       </div>
     </div>
   </div>
+  <gf-equity-awards-summary [showHistory]="true" />
 </div>

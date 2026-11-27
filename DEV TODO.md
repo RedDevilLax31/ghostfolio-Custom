@@ -53,8 +53,10 @@
 
 - [ ] Roth vs traditional vs taxable analysis
 - [ ] end/start of day email summary + analysis of moves to make
-- [ ] single stock performance view to see portfolio work of only single stocks without etfs, better understand the
-      success and failures of single stock selections
+- [ ] single stock performance view to see portfolio work of only single stocks without
+      etfs, better understand the success and failures of single stock selections
+- [ ] Better view of vested options included in analysis pages to show JNJ allocation
+      and unrealized value
 
 ## Backend Work
 

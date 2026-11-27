@@ -6,11 +6,11 @@ import type {
   Tag
 } from '@ghostfolio/prisma/browser';
 
+import { EquityAwardBackupDto } from '../../dtos/equity-award.dto';
 import { AccountBalance } from '../account-balance.interface';
 import { AssetProfileIdentifier } from '../asset-profile-identifier.interface';
 import { MarketData } from '../market-data.interface';
 import { UserSettings } from '../user-settings.interface';
-import { EquityAwardBackupDto } from '../../dtos/equity-award.dto';
 
 export interface ExportResponse {
   accounts: (Omit<Account, 'createdAt' | 'updatedAt' | 'userId'> & {

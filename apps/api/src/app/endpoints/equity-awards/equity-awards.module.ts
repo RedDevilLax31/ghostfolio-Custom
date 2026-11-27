@@ -4,6 +4,7 @@ import { DataProviderModule } from '@ghostfolio/api/services/data-provider/data-
 import { MarketDataModule } from '@ghostfolio/api/services/market-data/market-data.module';
 import { PrismaModule } from '@ghostfolio/api/services/prisma/prisma.module';
 import { DataGatheringQueueModule } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.module';
+
 import { Module } from '@nestjs/common';
 
 import { EquityAwardsController } from './equity-awards.controller';

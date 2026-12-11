@@ -6,6 +6,7 @@ import type {
   Tag
 } from '@ghostfolio/prisma/browser';
 
+import { Plan401kBackupDto } from '../../dtos/create-asset-profile-with-market-data.dto';
 import { EquityAwardBackupDto } from '../../dtos/equity-award.dto';
 import { AccountBalance } from '../account-balance.interface';
 import { AssetProfileIdentifier } from '../asset-profile-identifier.interface';
@@ -37,6 +38,7 @@ export interface ExportResponse {
     | 'userId'
   > & {
     marketData: MarketData[];
+    plan401k?: Plan401kBackupDto;
   })[];
   equityAwards?: EquityAwardBackupDto[];
   meta: {

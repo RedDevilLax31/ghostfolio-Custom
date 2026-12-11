@@ -882,6 +882,8 @@ export class ImportActivitiesService {
     assetProfiles,
     equityAwards,
     isDryRun = false,
+    isPlan401k = false,
+    isPlan401kNavOnly = false,
     platforms,
     selectedAccountId,
     tags
@@ -891,6 +893,8 @@ export class ImportActivitiesService {
     assetProfiles?: CreateAssetProfileWithMarketDataDto[];
     equityAwards?: EquityAwardBackupDto[];
     isDryRun?: boolean;
+    isPlan401k?: boolean;
+    isPlan401kNavOnly?: boolean;
     platforms?: CreatePlatformDto[];
     selectedAccountId?: string;
     tags?: CreateTagDto[];
@@ -907,6 +911,8 @@ export class ImportActivitiesService {
             : activities,
           assetProfiles,
           equityAwards,
+          isPlan401k,
+          isPlan401kNavOnly,
           platforms,
           tags
         },
@@ -920,6 +926,8 @@ export class ImportActivitiesService {
     activities,
     assetProfiles,
     equityAwards,
+    isPlan401k = false,
+    isPlan401kNavOnly = false,
     platforms,
     selectedAccountId,
     tags
@@ -928,6 +936,8 @@ export class ImportActivitiesService {
     activities: Activity[];
     assetProfiles?: CreateAssetProfileWithMarketDataDto[];
     equityAwards?: EquityAwardBackupDto[];
+    isPlan401k?: boolean;
+    isPlan401kNavOnly?: boolean;
     platforms?: CreatePlatformDto[];
     selectedAccountId?: string;
     tags?: CreateTagDto[];
@@ -940,6 +950,8 @@ export class ImportActivitiesService {
       accounts,
       assetProfiles,
       equityAwards,
+      isPlan401k,
+      isPlan401kNavOnly,
       platforms,
       selectedAccountId,
       tags,
@@ -1242,6 +1254,8 @@ export class ImportActivitiesService {
       activities: CreateOrderDto[];
       assetProfiles?: CreateAssetProfileWithMarketDataDto[];
       equityAwards?: EquityAwardBackupDto[];
+      isPlan401k?: boolean;
+      isPlan401kNavOnly?: boolean;
       platforms?: CreatePlatformDto[];
       tags?: CreateTagDto[];
     },

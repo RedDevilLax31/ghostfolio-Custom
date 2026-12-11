@@ -110,7 +110,10 @@ describe('ExportService', () => {
         ])
       } as never,
       { getTagsForUser: jest.fn().mockResolvedValue([]) } as never,
-      { equityAward: { findMany } } as never
+      {
+        equityAward: { findMany },
+        plan401kFund: { findMany: jest.fn().mockResolvedValue([]) }
+      } as never
     );
     const options = {
       includeEquityAwards: true,

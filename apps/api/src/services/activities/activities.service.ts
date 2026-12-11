@@ -178,15 +178,21 @@ export class ActivitiesService {
       tags?: { id: string }[];
       updateAccountBalance?: boolean;
       userId: string;
-    }
+    },
+    options: {
+      transaction?: Prisma.TransactionClient;
+      deferEvents?: boolean;
+    } = {}
   ): Promise<Prisma.OrderGetPayload<{ include: { SymbolProfile: true } }>> {
     const tags = data.tags ?? [];
+    const prisma = options.transaction ?? this.prismaService;
 
     await this.tagService.validateTagIds({
       tagIds: tags.map(({ id }) => {
         return id;
       }),
-      userId: data.userId
+      userId: data.userId,
+      transaction: options.transaction
     });
 
     let account:
@@ -206,6 +212,11 @@ export class ActivitiesService {
     const accountId = data.accountId;
     const updateAccountBalance = data.updateAccountBalance ?? false;
     const userId = data.userId;
+    if (options.transaction && updateAccountBalance) {
+      throw new Error(
+        'Transactional activity creation cannot update account balances'
+      );
+    }
 
     if (
       NON_INVESTMENT_ACTIVITY_TYPES.includes(data.type) ||
@@ -222,7 +233,7 @@ export class ActivitiesService {
       let symbol: string;
 
       const existingAssetProfile = hasGhostfolioPrefix(requestedSymbol)
-        ? await this.prismaService.symbolProfile.findUnique({
+        ? await prisma.symbolProfile.findUnique({
             select: { id: true },
             where: {
               dataSource_symbol: { dataSource, symbol: requestedSymbol }
@@ -285,7 +296,7 @@ export class ActivitiesService {
       delete data.comment;
     }
 
-    const assetProfile = await this.prismaService.symbolProfile.findUnique({
+    const assetProfile = await prisma.symbolProfile.findUnique({
       select: { currency: true },
       where: data.SymbolProfile.connectOrCreate.where
     });
@@ -312,7 +323,7 @@ export class ActivitiesService {
       type: data.type
     });
 
-    const activity = await this.prismaService.order.create({
+    const activity = await prisma.order.create({
       data: {
         ...orderData,
         account,
@@ -341,6 +352,16 @@ export class ActivitiesService {
       });
     }
 
+    if (!options.deferEvents) {
+      this.emitActivityCreated(activity);
+    }
+
+    return activity;
+  }
+
+  public emitActivityCreated(
+    activity: Prisma.OrderGetPayload<{ include: { SymbolProfile: true } }>
+  ) {
     this.eventEmitter.emit(
       AssetProfileChangedEvent.getName(),
       new AssetProfileChangedEvent({
@@ -356,8 +377,6 @@ export class ActivitiesService {
         userId: activity.userId
       })
     );
-
-    return activity;
   }
 
   public async deleteActivity(

@@ -195,6 +195,44 @@ export class ExportService {
       )
     );
 
+    const plan401kFunds = customAssetProfiles.length
+      ? await this.prismaService.plan401kFund.findMany({
+          where: {
+            symbolProfileId: { in: customAssetProfiles.map(({ id }) => id) },
+            symbolProfile: { userId }
+          },
+          include: { observations: true, estimates: true, distributions: true }
+        })
+      : [];
+    const plan401kByProfile = new Map(
+      plan401kFunds.map((fund) => [
+        fund.symbolProfileId,
+        {
+          proxySymbol: fund.proxySymbol,
+          priorProxySymbol: fund.priorProxySymbol,
+          proxyEffectiveDate: fund.proxyEffectiveDate?.toISOString() ?? null,
+          lastRefreshAt: fund.lastRefreshAt?.toISOString() ?? null,
+          lastError: fund.lastError,
+          observations: fund.observations.map(({ date, marketPrice }) => ({
+            date: date.toISOString(),
+            marketPrice
+          })),
+          estimates: fund.estimates.map(
+            ({ date, kind, marketPrice, proxyQuoteAt, proxySymbol }) => ({
+              date: date.toISOString(),
+              kind,
+              marketPrice,
+              proxyQuoteAt: proxyQuoteAt?.toISOString() ?? null,
+              proxySymbol
+            })
+          ),
+          distributions: fund.distributions.map(({ date }) =>
+            date.toISOString()
+          )
+        }
+      ])
+    );
+
     const publicAwardMarketData = Object.fromEntries(
       await Promise.all(
         uniqBy(
@@ -337,6 +375,9 @@ export class ExportService {
             isActive,
             isin,
             marketData: marketDataByAssetProfile[id],
+            ...(plan401kByProfile.has(id)
+              ? { plan401k: plan401kByProfile.get(id) }
+              : {}),
             name,
             sectors: sectors as unknown as Prisma.JsonArray,
             symbol,

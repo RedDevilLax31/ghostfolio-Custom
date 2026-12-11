@@ -18,6 +18,10 @@
 1. Open https://localhost:4200/en in your browser
 1. Create a new user via _Get Started_ (this first user will get the role `ADMIN`)
 
+The development database, Redis, API, and client bind to localhost. They are
+not accessible to other devices. Production's web port also binds to localhost;
+use Tailscale Serve to provide tailnet-only access.
+
 ### Recover an Admin Security Token
 
 Back up the development database and confirm that `.env.dev` targets the

@@ -8,9 +8,22 @@ import {
 import { EquityAwardBackupDto } from '@ghostfolio/common/dtos';
 
 import { Type } from 'class-transformer';
-import { IsArray, IsOptional, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsOptional,
+  ValidateNested
+} from 'class-validator';
 
 export class ImportDataDto {
+  @IsBoolean()
+  @IsOptional()
+  isPlan401k?: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  isPlan401kNavOnly?: boolean;
+
   @IsArray()
   @IsOptional()
   @Type(() => CreateAccountWithBalancesDto)

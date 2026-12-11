@@ -14,6 +14,7 @@ import { TransformDataSourceInResponseInterceptor } from '@ghostfolio/api/interc
 import { ActivitiesService } from '@ghostfolio/api/services/activities/activities.service';
 import { ApiService } from '@ghostfolio/api/services/api/api.service';
 import { ConfigurationService } from '@ghostfolio/api/services/configuration/configuration.service';
+import { Plan401kProxyService } from '@ghostfolio/api/services/plan-401k-proxy/plan-401k-proxy.service';
 import { getIntervalFromDateRange } from '@ghostfolio/common/calculation-helper';
 import { UNKNOWN_KEY } from '@ghostfolio/common/config';
 import { SubscriptionType } from '@ghostfolio/common/enums';
@@ -66,6 +67,7 @@ export class PortfolioController {
     private readonly apiService: ApiService,
     private readonly configurationService: ConfigurationService,
     private readonly portfolioService: PortfolioService,
+    private readonly plan401kProxyService: Plan401kProxyService,
     @Inject(REQUEST) private readonly request: RequestWithUser
   ) {}
 
@@ -369,7 +371,11 @@ export class PortfolioController {
       );
     }
 
-    return holding;
+    const status =
+      dataSource === DataSource.MANUAL
+        ? (await this.plan401kProxyService.getPriceStatuses(userId)).get(symbol)
+        : undefined;
+    return status ? { ...holding, plan401kPriceStatus: status } : holding;
   }
 
   @Get('holdings')
@@ -407,7 +413,16 @@ export class PortfolioController {
       dateRange: range
     });
 
-    return { holdings };
+    const statuses = await this.plan401kProxyService.getPriceStatuses(userId);
+    return {
+      holdings: holdings.map((holding) => {
+        const status =
+          holding.assetProfile.dataSource === DataSource.MANUAL
+            ? statuses.get(holding.assetProfile.symbol)
+            : undefined;
+        return status ? { ...holding, plan401kPriceStatus: status } : holding;
+      })
+    };
   }
 
   @Get('investments')

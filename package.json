@@ -41,7 +41,7 @@
     "start": "node dist/apps/api/main",
     "start:client": "npx dotenv-cli -e .env.dev -- nx run client:copy-assets && npx dotenv-cli -e .env.dev -- nx run client:serve --configuration=development-en --hmr -o",
     "start:production": "npm run database:migrate && npm run database:seed && node main",
-    "start:server": "npx dotenv-cli -e .env.dev -- nx run api:copy-assets && npx dotenv-cli -e .env.dev -- nx run api:serve --watch",
+    "start:server": "npx dotenv-cli -e .env.dev -- nx run api:copy-assets && HOST=127.0.0.1 npx dotenv-cli -e .env.dev -- nx run api:serve --watch",
     "start:storybook": "nx run ui:storybook",
     "test": "npx dotenv-cli -e .env.example -- npx nx run-many --target=test --all --parallel=4",
     "test:api": "npx dotenv-cli -e .env.example -- nx test api",

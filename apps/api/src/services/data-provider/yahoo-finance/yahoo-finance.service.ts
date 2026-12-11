@@ -205,6 +205,53 @@ export class YahooFinanceService implements DataProviderInterface {
     }
   }
 
+  public async getPlan401kProxyHistory(symbol: string) {
+    const result = await this.scheduleRequest(() =>
+      this.yahooFinance.chart(
+        this.yahooFinanceDataEnhancerService.convertToYahooFinanceSymbol(
+          symbol
+        ),
+        {
+          interval: '1d',
+          period1: '2000-01-01',
+          period2: format(addDays(new Date(), 1), DATE_FORMAT)
+        }
+      )
+    );
+
+    if (result.meta.currency !== 'USD') {
+      throw new Error(`The proxy ${symbol} is not priced in USD`);
+    }
+
+    // Yahoo chart closes are split-adjusted, but do not reinvest dividends.
+    const prices = result.quotes.flatMap(({ date, close }) =>
+      typeof close === 'number' && Number.isFinite(close) && close > 0
+        ? [{ date: format(date, DATE_FORMAT, { in: utc }), price: close }]
+        : []
+    );
+    if (!prices.length) {
+      throw new Error(`No historical prices are available for proxy ${symbol}`);
+    }
+
+    const quoteAt = result.meta.regularMarketTime;
+    const quotePrice = result.meta.regularMarketPrice;
+
+    return {
+      prices,
+      quote:
+        quoteAt instanceof Date &&
+        Number.isFinite(quoteAt.getTime()) &&
+        Number.isFinite(quotePrice) &&
+        quotePrice > 0
+          ? {
+              date: format(quoteAt, DATE_FORMAT, { in: utc }),
+              price: quotePrice,
+              quoteAt
+            }
+          : undefined
+    };
+  }
+
   public getMaxNumberOfSymbolsPerRequest() {
     return 50;
   }

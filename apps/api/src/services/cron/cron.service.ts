@@ -1,4 +1,5 @@
 import { ConfigurationService } from '@ghostfolio/api/services/configuration/configuration.service';
+import { Plan401kProxyService } from '@ghostfolio/api/services/plan-401k-proxy/plan-401k-proxy.service';
 import { PropertyService } from '@ghostfolio/api/services/property/property.service';
 import { DataGatheringService } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.service';
 import { StatisticsGatheringService } from '@ghostfolio/api/services/queues/statistics-gathering/statistics-gathering.service';
@@ -26,7 +27,8 @@ export class CronService {
     private readonly propertyService: PropertyService,
     private readonly statisticsGatheringService: StatisticsGatheringService,
     private readonly twitterBotService: TwitterBotService,
-    private readonly userService: UserService
+    private readonly userService: UserService,
+    private readonly plan401kProxyService: Plan401kProxyService
   ) {}
 
   @Cron(CronExpression.EVERY_HOUR)
@@ -41,6 +43,7 @@ export class CronService {
     if (await this.isDataGatheringEnabled()) {
       await this.dataGatheringService.gatherHourlyMarketData();
       await this.dataGatheringService.gatherRecentMarketData();
+      await this.plan401kProxyService.refresh();
     }
   }
 

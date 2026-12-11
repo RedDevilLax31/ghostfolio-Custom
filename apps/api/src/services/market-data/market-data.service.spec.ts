@@ -28,8 +28,8 @@ describe('MarketDataService', () => {
 
   describe('updateMany', () => {
     it('does not drop isCarriedForward', async () => {
-      prismaService.$transaction.mockImplementation((promises) => {
-        return Promise.all(promises);
+      prismaService.$transaction.mockImplementation((callback) => {
+        return callback(prismaService);
       });
 
       await marketDataService.updateMany({
@@ -54,8 +54,8 @@ describe('MarketDataService', () => {
     });
 
     it('resets isCarriedForward if it is omitted by the caller', async () => {
-      prismaService.$transaction.mockImplementation((promises) => {
-        return Promise.all(promises);
+      prismaService.$transaction.mockImplementation((callback) => {
+        return callback(prismaService);
       });
 
       await marketDataService.updateMany({

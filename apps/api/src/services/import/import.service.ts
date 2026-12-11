@@ -9,6 +9,11 @@ import { ConfigurationService } from '@ghostfolio/api/services/configuration/con
 import { DataProviderService } from '@ghostfolio/api/services/data-provider/data-provider.service';
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
+import {
+  getPlan401kProxyMapping,
+  PLAN_401K_PROXY_SYMBOLS
+} from '@ghostfolio/api/services/plan-401k-proxy/plan-401k-mappings';
+import { Plan401kProxyService } from '@ghostfolio/api/services/plan-401k-proxy/plan-401k-proxy.service';
 import { PlatformService } from '@ghostfolio/api/services/platform/platform.service';
 import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
 import { DataGatheringService } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.service';
@@ -24,7 +29,9 @@ import {
 import {
   CreateAccountWithBalancesDto,
   CreateAssetProfileDto,
-  CreateOrderDto
+  CreateAssetProfileWithMarketDataDto,
+  CreateOrderDto,
+  CreateTagDto
 } from '@ghostfolio/common/dtos';
 import { SubscriptionType } from '@ghostfolio/common/enums';
 import {
@@ -46,7 +53,7 @@ import {
   UserWithSettings
 } from '@ghostfolio/common/types';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Account, DataSource, Prisma, SymbolProfile } from '@prisma/client';
 import { Big } from 'big.js';
 import { isISIN } from 'class-validator';
@@ -65,13 +72,54 @@ interface ImportOptions {
   equityAwardsDto?: ImportDataDto['equityAwards'];
   includeSkipped?: boolean;
   isDryRun?: boolean;
+  isPlan401k?: boolean;
+  isPlan401kNavOnly?: boolean;
   platformsDto: ImportDataDto['platforms'];
   tagsDto: ImportDataDto['tags'];
   user: UserWithSettings;
 }
 
+function getDuplicateKey({
+  accountId,
+  comment,
+  currency,
+  dataSource,
+  date,
+  fee,
+  quantity,
+  symbol,
+  type,
+  unitPrice
+}: {
+  accountId?: string | null;
+  comment?: string | null;
+  currency?: string | null;
+  dataSource: DataSource;
+  date: Date;
+  fee: number;
+  quantity: number;
+  symbol: string;
+  type: Activity['type'];
+  unitPrice: number;
+}) {
+  return JSON.stringify([
+    accountId ?? null,
+    currency ?? null,
+    dataSource,
+    Math.floor(date.getTime() / 1000),
+    fee,
+    quantity,
+    symbol,
+    type,
+    unitPrice,
+    comment?.startsWith('401(k) source: ') ? comment : null
+  ]);
+}
+
 @Injectable()
 export class ImportService {
+  private readonly logger = new Logger(ImportService.name);
+
   public constructor(
     private readonly accountService: AccountService,
     private readonly activitiesService: ActivitiesService,
@@ -86,7 +134,8 @@ export class ImportService {
     private readonly symbolProfileService: SymbolProfileService,
     private readonly tagService: TagService,
     private readonly equityAwardsService: EquityAwardsService,
-    private readonly prismaService: PrismaService
+    private readonly prismaService: PrismaService,
+    private readonly plan401kProxyService: Plan401kProxyService
   ) {}
 
   public async getDividends({
@@ -233,6 +282,8 @@ export class ImportService {
     equityAwardsDto = [],
     includeSkipped = false,
     isDryRun = false,
+    isPlan401k = false,
+    isPlan401kNavOnly = false,
     platformsDto,
     tagsDto,
     user
@@ -250,6 +301,7 @@ export class ImportService {
     const tagIdMapping: { [oldTagId: string]: string } = {};
     const userCurrency = user.settings.settings.baseCurrency;
     const existingAwardIds = new Set<string>();
+    const pendingPlanTags: CreateTagDto[] = [];
     const awardsToImport = [];
     const existingAwardPricesToRestore: {
       awardId: string;
@@ -258,6 +310,84 @@ export class ImportService {
       isCarriedForward: boolean;
     }[] = [];
     let skippedAwards = 0;
+    const hasPlan401kBackup = assetProfilesWithMarketDataDto?.some(
+      ({ plan401k }) => !!plan401k
+    );
+
+    if (
+      isPlan401kNavOnly &&
+      ((!isPlan401k && !hasPlan401kBackup) ||
+        !activitiesDto.length ||
+        accountsWithBalancesDto.length > 0 ||
+        platformsDto.length > 0 ||
+        tagsDto.length > 0 ||
+        equityAwardsDto.length > 0)
+    ) {
+      throw new ImportValidationError('Invalid 401(k) NAV-only import');
+    }
+    if (isPlan401k && hasPlan401kBackup) {
+      throw new ImportValidationError('Invalid 401(k) backup data');
+    }
+    if (
+      isPlan401k &&
+      ((assetProfilesWithMarketDataDto ?? []).some(
+        ({ dataSource, symbol }) =>
+          dataSource !== DataSource.MANUAL ||
+          !activitiesDto.some(
+            (activity) =>
+              activity.symbol === symbol &&
+              activity.dataSource === DataSource.MANUAL &&
+              activity.comment?.startsWith('401(k) source: ')
+          )
+      ) ||
+        activitiesDto.some(
+          ({ symbol }) =>
+            !(assetProfilesWithMarketDataDto ?? []).some(
+              (profile) => profile.symbol === symbol
+            )
+        ))
+    ) {
+      throw new ImportValidationError('Invalid 401(k) fund selection');
+    }
+    if (
+      isPlan401kNavOnly &&
+      !isPlan401k &&
+      ((assetProfilesWithMarketDataDto ?? []).some(
+        ({ plan401k, symbol }) =>
+          !plan401k ||
+          !activitiesDto.some((activity) => activity.symbol === symbol)
+      ) ||
+        activitiesDto.some(
+          ({ dataSource, symbol }) =>
+            dataSource !== DataSource.MANUAL ||
+            !(assetProfilesWithMarketDataDto ?? []).some(
+              (profile) => profile.symbol === symbol && profile.plan401k
+            )
+        ))
+    ) {
+      throw new ImportValidationError('Invalid 401(k) backup fund selection');
+    }
+    for (const profile of assetProfilesWithMarketDataDto ?? []) {
+      if (profile.plan401k) {
+        this.validatePlan401kBackup(profile);
+      }
+    }
+
+    if (
+      isPlan401k &&
+      (accountsWithBalancesDto.length > 0 ||
+        platformsDto.length > 0 ||
+        equityAwardsDto.length > 0 ||
+        activitiesDto.some(
+          ({ accountId, comment, dataSource, updateAccountBalance }) =>
+            !accountId ||
+            dataSource !== DataSource.MANUAL ||
+            !comment?.startsWith('401(k) source: ') ||
+            updateAccountBalance === true
+        ))
+    ) {
+      throw new ImportValidationError('Invalid 401(k) import data');
+    }
 
     if (equityAwardsDto.length) {
       const existingAwards = await this.prismaService.equityAward.findMany({
@@ -505,7 +635,9 @@ export class ImportService {
             );
           }
 
-          if (!isDryRun) {
+          if (!isDryRun && isPlan401k) {
+            pendingPlanTags.push(tag);
+          } else if (!isDryRun) {
             const existingTag = await this.tagService.getTag({ id: tag.id });
             let oldTagId: string | undefined;
 
@@ -684,6 +816,7 @@ export class ImportService {
     }
 
     const assetProfilesToCreate: AssetProfileToCreate[] = [];
+    const existingMarketDataToUpdate: Prisma.MarketDataUpdateInput[] = [];
 
     if (assetProfilesWithMarketDataDto?.length) {
       const customAssetProfileNames = assetProfilesWithMarketDataDto
@@ -710,6 +843,39 @@ export class ImportService {
       for (const assetProfileWithMarketData of assetProfilesWithMarketDataDto) {
         let assetProfileToCreate: Prisma.SymbolProfileCreateInput | undefined;
         let symbol = assetProfileWithMarketData.symbol;
+        const is401kFund = activitiesDto.some(
+          (activity) =>
+            activity.symbol === symbol &&
+            activity.dataSource === DataSource.MANUAL &&
+            activity.comment?.startsWith('401(k) source: ')
+        );
+        if (isPlan401k && is401kFund) {
+          const pricesByDate = new Map<string, number>();
+          for (const {
+            date,
+            marketPrice
+          } of assetProfileWithMarketData.marketData ?? []) {
+            const day = typeof date === 'string' ? date.slice(0, 10) : '';
+            const parsedDate = new Date(`${day}T00:00:00.000Z`);
+            if (
+              !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+              !Number.isFinite(parsedDate.getTime()) ||
+              parsedDate.toISOString().slice(0, 10) !== day ||
+              parsedDate.getTime() <= 0 ||
+              !Number.isFinite(marketPrice) ||
+              marketPrice <= 0
+            ) {
+              throw new ImportValidationError('Invalid 401(k) NAV observation');
+            }
+            const previousPrice = pricesByDate.get(day);
+            if (previousPrice !== undefined && previousPrice !== marketPrice) {
+              throw new ImportValidationError(
+                `Conflicting imported NAVs for "${assetProfileWithMarketData.name ?? symbol}" on ${day}`
+              );
+            }
+            pricesByDate.set(day, marketPrice);
+          }
+        }
 
         // Check if there is any existing asset profile
         const existingAssetProfile = existingAssetProfiles.find(
@@ -721,6 +887,7 @@ export class ImportService {
             );
           }
         );
+        let isExistingOwnedProfile = existingAssetProfile?.userId === user.id;
 
         // If there is no asset profile or if the asset profile belongs to a
         // different user, then reuse the custom asset profile of the user or
@@ -743,14 +910,18 @@ export class ImportService {
           if (existingCustomAssetProfileOfUser) {
             // Reuse the custom asset profile of the user instead of creating a duplicate
             symbol = existingCustomAssetProfileOfUser.symbol;
+            isExistingOwnedProfile = true;
           } else {
             const assetProfile: CreateAssetProfileDto = omit(
               assetProfileWithMarketData,
-              'marketData'
+              'marketData',
+              'plan401kDistributionDates',
+              'plan401k'
             );
 
             if (
-              (existingAssetProfile || hasGhostfolioPrefix(symbol)) &&
+              (existingAssetProfile ||
+                (hasGhostfolioPrefix(symbol) && !(isPlan401k && is401kFund))) &&
               !isDryRun
             ) {
               const isSymbolOfAssetProfileToCreate = assetProfilesToCreate.some(
@@ -787,14 +958,97 @@ export class ImportService {
           }
         }
 
+        if (
+          is401kFund &&
+          !assetProfileWithMarketData.plan401k &&
+          isExistingOwnedProfile &&
+          assetProfileWithMarketData.marketData?.length
+        ) {
+          const importedDates = assetProfileWithMarketData.marketData.map(
+            ({ date }) => new Date(`${date.slice(0, 10)}T00:00:00.000Z`)
+          );
+          const [observations, estimates] = isPlan401k
+            ? await Promise.all([
+                this.prismaService.plan401kNav.findMany({
+                  where: {
+                    fund: { symbolProfile: { userId: user.id, symbol } },
+                    date: { in: importedDates }
+                  }
+                }),
+                this.prismaService.plan401kEstimate.findMany({
+                  where: {
+                    fund: { symbolProfile: { userId: user.id, symbol } },
+                    date: { in: importedDates }
+                  }
+                })
+              ])
+            : [[], []];
+          const existingPrices = await this.marketDataService.marketDataItems({
+            where: {
+              dataSource: DataSource.MANUAL,
+              symbol,
+              date: {
+                in: assetProfileWithMarketData.marketData.map(
+                  ({ date }) => new Date(`${date.slice(0, 10)}T00:00:00.000Z`)
+                )
+              }
+            }
+          });
+          const pricesByDate = new Map(
+            existingPrices.map(({ date, marketPrice }) => [
+              date.toISOString().slice(0, 10),
+              marketPrice
+            ])
+          );
+          const observationsByDate = new Map(
+            observations.map(({ date, marketPrice }) => [
+              date.toISOString().slice(0, 10),
+              marketPrice
+            ])
+          );
+          const estimatesByDate = new Map(
+            estimates.map(({ date, marketPrice }) => [
+              date.toISOString().slice(0, 10),
+              marketPrice
+            ])
+          );
+          for (const {
+            date,
+            marketPrice
+          } of assetProfileWithMarketData.marketData) {
+            const existingPrice = pricesByDate.get(date.slice(0, 10));
+            const actualPrice = observationsByDate.get(date.slice(0, 10));
+            const estimatePrice = estimatesByDate.get(date.slice(0, 10));
+            if (
+              (actualPrice !== undefined && actualPrice !== marketPrice) ||
+              (existingPrice !== undefined &&
+                existingPrice !== marketPrice &&
+                existingPrice !== estimatePrice)
+            ) {
+              throw new ImportValidationError(
+                `The imported NAV for "${assetProfileWithMarketData.name ?? symbol}" on ${date.slice(0, 10)} conflicts with an existing price`
+              );
+            }
+          }
+        }
+
         if (!isDryRun) {
           const marketDataObjects = (
-            assetProfileWithMarketData.marketData ?? []
+            assetProfileWithMarketData.plan401k
+              ? []
+              : (assetProfileWithMarketData.marketData ?? [])
           ).map((marketData) => {
             return {
               ...marketData,
               symbol,
-              dataSource: assetProfileWithMarketData.dataSource
+              dataSource: assetProfileWithMarketData.dataSource,
+              ...(is401kFund
+                ? {
+                    date: new Date(
+                      `${marketData.date.slice(0, 10)}T00:00:00.000Z`
+                    )
+                  }
+                : {})
             };
           });
 
@@ -827,10 +1081,7 @@ export class ImportService {
               });
             }
           } else {
-            // Insert or update market data
-            await this.marketDataService.updateMany({
-              data: marketDataObjects
-            });
+            existingMarketDataToUpdate.push(...marketDataObjects);
           }
         }
       }
@@ -878,6 +1129,17 @@ export class ImportService {
       userCurrency,
       userId: user.id
     });
+
+    if (
+      isPlan401kNavOnly &&
+      activitiesExtendedWithErrors.some(
+        ({ error }) => error?.code !== 'IS_DUPLICATE'
+      )
+    ) {
+      throw new ImportValidationError(
+        'Previously imported activities changed; preview the file again'
+      );
+    }
 
     const accounts: Pick<AccountWithPlatform, 'id' | 'name' | 'platform'>[] = (
       await this.accountService.accounts({
@@ -934,7 +1196,7 @@ export class ImportService {
       }
     );
 
-    if (isDryRun) {
+    if (isDryRun || isPlan401k) {
       tagsDto
         .filter(({ id }) => {
           return !tags.some(({ id: tagId }) => {
@@ -951,181 +1213,485 @@ export class ImportService {
       return id === TAG_ID_DRAFT;
     }) ?? { id: TAG_ID_DRAFT, name: 'DRAFT' };
 
-    // Create the new asset profiles of the activities to import only, so that
-    // no unused asset profile remains, for example if no activity refers to
-    // the asset profile. An asset profile which is created before the
-    // validation of the activities would stay behind, because the import is
-    // not rolled back on an error.
-    if (!isDryRun) {
-      for (const {
-        assetProfile,
-        marketDataObjects
-      } of this.getAssetProfilesToCreate({
-        activities: activitiesExtendedWithErrors,
-        assetProfiles: assetProfilesToCreate,
-        awardIdentifiers: awardsToImport
-      })) {
-        await this.symbolProfileService.add(assetProfile);
-
-        await this.marketDataService.updateMany({ data: marketDataObjects });
-      }
-    }
-
-    const activities: Activity[] = [];
-
-    const customAssetProfileSymbols: {
-      [assetProfileIdentifier: string]: string;
-    } = {};
-
-    for (const [
-      importIndex,
-      activity
-    ] of activitiesExtendedWithErrors.entries()) {
-      const accountId = activity.accountId;
-      const comment = activity.comment;
-      const currency = activity.currency;
-      const date = activity.date;
-      const error = activity.error;
-      const fee = activity.fee;
-      const quantity = activity.quantity;
-      const tagIds = activity.tagIds ?? [];
-      const type = activity.type;
-      const unitPrice = activity.unitPrice;
-
-      const assetProfileIdentifier = getAssetProfileIdentifier({
-        dataSource: activity.assetProfile.dataSource,
-        symbol: activity.assetProfile.symbol
-      });
-
-      let assetProfile = assetProfiles[assetProfileIdentifier] ?? {
-        dataSource: activity.assetProfile.dataSource,
-        symbol: activity.assetProfile.symbol
-      };
-      const validatedAccount = accounts.find(({ id }) => {
-        return id === accountId;
-      });
-      const validatedTags = tags.filter(({ id: tagId }) => {
-        return tagIds.some((activityTagId) => {
-          return activityTagId === tagId;
-        });
-      });
-
-      let order:
-        | OrderWithAccount
-        | (Omit<OrderWithAccount, 'account' | 'SymbolProfile' | 'tags'> & {
-            account?: Pick<AccountWithPlatform, 'id' | 'name' | 'platform'>;
-            tags?: { id: string; name: string }[];
-          });
-
-      if (isDryRun || (error && includeSkipped)) {
-        const previewTags = getTagsWithDraftTag({
-          date,
-          draftTag,
-          type,
-          tags: validatedTags
-        });
-
-        order = {
-          comment,
-          currency,
-          date,
-          fee,
-          quantity,
-          type,
-          unitPrice,
-          account: validatedAccount,
-          accountId: validatedAccount?.id,
-          accountUserId: undefined,
-          createdAt: new Date(),
-          id: randomUUID(),
-          symbolProfileId: undefined,
-          tags: previewTags,
-          updatedAt: new Date(),
-          userId: user.id
-        };
-      } else {
-        if (error) {
-          continue;
+    const deferredEvents: Prisma.OrderGetPayload<{
+      include: { SymbolProfile: true };
+    }>[] = [];
+    const saveActivities = async (transaction?: Prisma.TransactionClient) => {
+      if (transaction && (isPlan401k || isPlan401kNavOnly)) {
+        const newProfileNames = assetProfilesToCreate
+          .map(({ assetProfile }) => assetProfile.name)
+          .filter((name): name is string => Boolean(name));
+        if (
+          newProfileNames.length &&
+          (await transaction.symbolProfile.count({
+            where: {
+              userId: user.id,
+              dataSource: DataSource.MANUAL,
+              name: { in: newProfileNames }
+            }
+          })) > 0
+        ) {
+          throw new ImportValidationError(
+            'A fund was created during import; preview the file again'
+          );
         }
-
-        const customAssetProfileSymbol =
-          NON_INVESTMENT_ACTIVITY_TYPES.includes(type) ||
-          assetProfile.dataSource === DataSource.MANUAL
-            ? customAssetProfileSymbols[assetProfileIdentifier]
-            : undefined;
-
-        const { dataSource, name } = assetProfile;
-        const symbol = customAssetProfileSymbol ?? assetProfile.symbol;
-
-        const createdActivity = await this.activitiesService.createActivity({
-          comment,
-          currency,
-          date,
-          fee,
-          quantity,
-          type,
-          unitPrice,
-          accountId: validatedAccount?.id,
-          SymbolProfile: {
-            connectOrCreate: {
-              create: {
-                dataSource,
-                name,
-                symbol,
-                currency: assetProfile.currency,
-                userId: dataSource === 'MANUAL' ? user.id : undefined
-              },
-              where: {
-                dataSource_symbol: {
-                  dataSource,
-                  symbol
-                }
+        const currentOrders = await transaction.order.findMany({
+          where: {
+            userId: user.id,
+            SymbolProfile: {
+              dataSource: DataSource.MANUAL,
+              symbol: {
+                in: activitiesExtendedWithErrors.map(
+                  ({ assetProfile }) => assetProfile.symbol
+                )
               }
             }
           },
-          tags: validatedTags.map(({ id }) => {
-            return { id };
-          }),
-          updateAccountBalance: false,
-          user: { connect: { id: user.id } },
-          userId: user.id
+          include: { SymbolProfile: true }
         });
-
-        if (createdActivity.SymbolProfile.dataSource === DataSource.MANUAL) {
-          customAssetProfileSymbols[assetProfileIdentifier] =
-            createdActivity.SymbolProfile.symbol;
-
-          assetProfile = {
-            ...assetProfile,
-            dataSource: DataSource.MANUAL,
-            symbol: createdActivity.SymbolProfile.symbol
-          };
+        const currentKeys = new Set(
+          currentOrders.map((order) =>
+            getDuplicateKey({
+              ...order,
+              currency: order.currency ?? order.SymbolProfile.currency,
+              dataSource: order.SymbolProfile.dataSource,
+              symbol: order.SymbolProfile.symbol
+            })
+          )
+        );
+        for (const [
+          index,
+          activity
+        ] of activitiesExtendedWithErrors.entries()) {
+          if (activity.error && !isPlan401kNavOnly) {
+            continue;
+          }
+          const { assetProfile } = activity;
+          const source = activitiesDto[index];
+          const validatedProfile =
+            assetProfiles[getAssetProfileIdentifier(assetProfile)];
+          const exists = currentKeys.has(
+            getDuplicateKey({
+              ...source,
+              date: parseISO(source.date),
+              currency: source.currency ?? validatedProfile?.currency,
+              dataSource: assetProfile.dataSource,
+              symbol: assetProfile.symbol
+            })
+          );
+          if (isPlan401kNavOnly ? !exists : exists) {
+            throw new ImportValidationError(
+              'Activities changed during import; preview the file again'
+            );
+          }
         }
+        for (const tag of pendingPlanTags) {
+          const existing = await transaction.tag.findUnique({
+            where: { id: tag.id }
+          });
+          const id = existing ? randomUUID() : tag.id;
+          if (id !== tag.id) {
+            tagIdMapping[tag.id] = id;
+            const previewTag = tags.find((item) => item.id === tag.id);
+            if (previewTag) {
+              previewTag.id = id;
+            }
+          }
+          await transaction.tag.create({
+            data: { id, name: tag.name, user: { connect: { id: user.id } } }
+          });
+        }
+        for (const activity of activitiesExtendedWithErrors) {
+          activity.tagIds = activity.tagIds?.map(
+            (id) => tagIdMapping[id] ?? id
+          );
+        }
+        const pricesBySymbol = new Map<
+          string,
+          { date: Date; marketPrice: number }[]
+        >();
+        for (const item of existingMarketDataToUpdate) {
+          const symbol = item.symbol as string;
+          const prices = pricesBySymbol.get(symbol) ?? [];
+          prices.push({
+            date: item.date as Date,
+            marketPrice: item.marketPrice as number
+          });
+          pricesBySymbol.set(symbol, prices);
+        }
+        for (const [symbol, prices] of pricesBySymbol) {
+          const dates = prices.map(({ date }) => date);
+          const [existing, observations, estimates] = await Promise.all([
+            transaction.marketData.findMany({
+              where: {
+                dataSource: DataSource.MANUAL,
+                symbol,
+                date: { in: dates }
+              }
+            }),
+            transaction.plan401kNav.findMany({
+              where: {
+                fund: { symbolProfile: { userId: user.id, symbol } },
+                date: { in: dates }
+              }
+            }),
+            transaction.plan401kEstimate.findMany({
+              where: {
+                fund: { symbolProfile: { userId: user.id, symbol } },
+                date: { in: dates }
+              }
+            })
+          ]);
+          for (const { date, marketPrice } of observations) {
+            if (
+              prices.some(
+                (price) =>
+                  price.date.getTime() === date.getTime() &&
+                  price.marketPrice !== marketPrice
+              )
+            ) {
+              throw new ImportValidationError(
+                `The imported NAV for "${symbol}" on ${date.toISOString().slice(0, 10)} conflicts with an existing NAV`
+              );
+            }
+          }
+          for (const { date, marketPrice } of existing) {
+            if (
+              prices.some(
+                (price) =>
+                  price.date.getTime() === date.getTime() &&
+                  price.marketPrice !== marketPrice &&
+                  !estimates.some(
+                    (estimate) =>
+                      estimate.date.getTime() === date.getTime() &&
+                      estimate.marketPrice === marketPrice
+                  )
+              )
+            ) {
+              throw new ImportValidationError(
+                `The imported NAV for "${symbol}" on ${date.toISOString().slice(0, 10)} conflicts with an existing price`
+              );
+            }
+          }
+        }
+      }
+      // Create the new asset profiles of the activities to import only, so that
+      // no unused asset profile remains, for example if no activity refers to
+      // the asset profile. An asset profile which is created before the
+      // validation of the activities would stay behind, because the import is
+      // not rolled back on an error.
+      if (!isDryRun) {
+        if (existingMarketDataToUpdate.length) {
+          await this.marketDataService.updateMany({
+            data: existingMarketDataToUpdate,
+            ...(transaction ? { transaction } : {})
+          });
+        }
+        for (const {
+          assetProfile,
+          marketDataObjects
+        } of this.getAssetProfilesToCreate({
+          activities: activitiesExtendedWithErrors,
+          assetProfiles: assetProfilesToCreate,
+          awardIdentifiers: awardsToImport
+        })) {
+          if (transaction) {
+            await this.symbolProfileService.add(assetProfile, transaction);
+          } else {
+            await this.symbolProfileService.add(assetProfile);
+          }
 
-        order = createdActivity;
+          await this.marketDataService.updateMany({
+            data: marketDataObjects,
+            ...(transaction ? { transaction } : {})
+          });
+        }
+        if (transaction && hasPlan401kBackup) {
+          for (const profile of assetProfilesWithMarketDataDto ?? []) {
+            if (
+              profile.plan401k &&
+              activitiesDto.some(
+                ({ dataSource, symbol }) =>
+                  dataSource === DataSource.MANUAL && symbol === profile.symbol
+              )
+            ) {
+              await this.restorePlan401kBackup(transaction, profile, user.id);
+            }
+          }
+        }
+        if (transaction && isPlan401k) {
+          for (const assetProfile of assetProfilesWithMarketDataDto ?? []) {
+            if (
+              !activitiesDto.some(
+                ({ comment, symbol }) =>
+                  symbol === assetProfile.symbol &&
+                  comment?.startsWith('401(k) source: ')
+              )
+            ) {
+              continue;
+            }
+            const profile = await transaction.symbolProfile.findFirst({
+              where: {
+                dataSource: DataSource.MANUAL,
+                symbol: assetProfile.symbol,
+                userId: user.id
+              },
+              select: { id: true, name: true }
+            });
+            if (!profile) {
+              continue;
+            }
+            const mapping = getPlan401kProxyMapping(profile.name);
+            await transaction.plan401kFund.upsert({
+              create: { symbolProfileId: profile.id, ...mapping },
+              update: {},
+              where: { symbolProfileId: profile.id }
+            });
+            const observations = (assetProfile.marketData ?? []).map(
+              ({ date, marketPrice }) => ({
+                symbolProfileId: profile.id,
+                date: new Date(`${date.slice(0, 10)}T00:00:00.000Z`),
+                marketPrice
+              })
+            );
+            if (observations.length) {
+              await transaction.plan401kNav.createMany({
+                data: observations,
+                skipDuplicates: true
+              });
+              await transaction.plan401kEstimate.deleteMany({
+                where: {
+                  symbolProfileId: profile.id,
+                  date: { in: observations.map(({ date }) => date) }
+                }
+              });
+            }
+            const distributions = (
+              assetProfile.plan401kDistributionDates ?? []
+            ).map((date) => ({
+              symbolProfileId: profile.id,
+              date: new Date(`${date.slice(0, 10)}T00:00:00.000Z`)
+            }));
+            if (distributions.length) {
+              await transaction.plan401kDistribution.createMany({
+                data: distributions,
+                skipDuplicates: true
+              });
+            }
+          }
+        }
       }
 
-      const value = new Big(quantity).mul(unitPrice).toNumber();
+      const activities: Activity[] = [];
 
-      const valueInBaseCurrency =
-        (await this.exchangeRateDataService.toCurrencyAtDate(
-          value,
-          currency ?? assetProfile.currency,
-          userCurrency,
-          date
-        )) ?? 0;
+      const customAssetProfileSymbols: {
+        [assetProfileIdentifier: string]: string;
+      } = {};
 
-      activities.push({
-        ...omit(order, ['SymbolProfile']),
-        // @ts-ignore
-        assetProfile,
-        error,
+      for (const [
         importIndex,
-        value,
-        valueInBaseCurrency
-      });
-    }
+        activity
+      ] of activitiesExtendedWithErrors.entries()) {
+        const accountId = activity.accountId;
+        const comment = activity.comment;
+        const currency = activity.currency;
+        const date = activity.date;
+        const error = activity.error;
+        const fee = activity.fee;
+        const quantity = activity.quantity;
+        const tagIds = activity.tagIds ?? [];
+        const type = activity.type;
+        const unitPrice = activity.unitPrice;
 
+        const assetProfileIdentifier = getAssetProfileIdentifier({
+          dataSource: activity.assetProfile.dataSource,
+          symbol: activity.assetProfile.symbol
+        });
+
+        let assetProfile = assetProfiles[assetProfileIdentifier] ?? {
+          dataSource: activity.assetProfile.dataSource,
+          symbol: activity.assetProfile.symbol
+        };
+        const validatedAccount = accounts.find(({ id }) => {
+          return id === accountId;
+        });
+        const validatedTags = tags.filter(({ id: tagId }) => {
+          return tagIds.some((activityTagId) => {
+            return activityTagId === tagId;
+          });
+        });
+
+        let order:
+          | OrderWithAccount
+          | (Omit<OrderWithAccount, 'account' | 'SymbolProfile' | 'tags'> & {
+              account?: Pick<AccountWithPlatform, 'id' | 'name' | 'platform'>;
+              tags?: { id: string; name: string }[];
+            });
+
+        if (isDryRun || (error && includeSkipped)) {
+          const previewTags = getTagsWithDraftTag({
+            date,
+            draftTag,
+            type,
+            tags: validatedTags
+          });
+
+          order = {
+            comment,
+            currency,
+            date,
+            fee,
+            quantity,
+            type,
+            unitPrice,
+            account: validatedAccount,
+            accountId: validatedAccount?.id,
+            accountUserId: undefined,
+            createdAt: new Date(),
+            id: randomUUID(),
+            symbolProfileId: undefined,
+            tags: previewTags,
+            updatedAt: new Date(),
+            userId: user.id
+          };
+        } else {
+          if (error) {
+            continue;
+          }
+
+          const customAssetProfileSymbol =
+            NON_INVESTMENT_ACTIVITY_TYPES.includes(type) ||
+            assetProfile.dataSource === DataSource.MANUAL
+              ? customAssetProfileSymbols[assetProfileIdentifier]
+              : undefined;
+
+          const { dataSource, name } = assetProfile;
+          const symbol = customAssetProfileSymbol ?? assetProfile.symbol;
+
+          const activityData = {
+            comment,
+            currency,
+            date,
+            fee,
+            quantity,
+            type,
+            unitPrice,
+            accountId: validatedAccount?.id,
+            SymbolProfile: {
+              connectOrCreate: {
+                create: {
+                  dataSource,
+                  name,
+                  symbol,
+                  currency: assetProfile.currency,
+                  userId: dataSource === 'MANUAL' ? user.id : undefined
+                },
+                where: {
+                  dataSource_symbol: {
+                    dataSource,
+                    symbol
+                  }
+                }
+              }
+            },
+            tags: validatedTags.map(({ id }) => {
+              return { id };
+            }),
+            updateAccountBalance: false,
+            user: { connect: { id: user.id } },
+            userId: user.id
+          };
+          const createdActivity = transaction
+            ? await this.activitiesService.createActivity(activityData, {
+                transaction,
+                deferEvents: true
+              })
+            : await this.activitiesService.createActivity(activityData);
+          if (transaction) {
+            deferredEvents.push(createdActivity);
+          }
+
+          if (createdActivity.SymbolProfile.dataSource === DataSource.MANUAL) {
+            customAssetProfileSymbols[assetProfileIdentifier] =
+              createdActivity.SymbolProfile.symbol;
+
+            assetProfile = {
+              ...assetProfile,
+              dataSource: DataSource.MANUAL,
+              symbol: createdActivity.SymbolProfile.symbol
+            };
+          }
+
+          order = createdActivity;
+        }
+
+        const value = new Big(quantity).mul(unitPrice).toNumber();
+
+        const valueInBaseCurrency =
+          (await this.exchangeRateDataService.toCurrencyAtDate(
+            value,
+            currency ?? assetProfile.currency,
+            userCurrency,
+            date
+          )) ?? 0;
+
+        activities.push({
+          ...omit(order, ['SymbolProfile']),
+          // @ts-ignore
+          assetProfile,
+          error,
+          importIndex,
+          value,
+          valueInBaseCurrency
+        });
+      }
+
+      return activities;
+    };
+
+    const activities =
+      (isPlan401k || hasPlan401kBackup) && !isDryRun
+        ? await this.prismaService.$transaction(
+            (transaction) => saveActivities(transaction),
+            {
+              isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+              timeout: 300000
+            }
+          )
+        : await saveActivities();
+    for (const activity of deferredEvents) {
+      this.activitiesService.emitActivityCreated(activity);
+    }
+    if ((isPlan401k || hasPlan401kBackup) && !isDryRun) {
+      const importedSymbols = new Set(
+        activitiesDto
+          .filter(({ dataSource }) => dataSource === DataSource.MANUAL)
+          .map(({ symbol }) => symbol)
+      );
+      try {
+        await this.plan401kProxyService.invalidateCache({
+          symbols: (assetProfilesWithMarketDataDto ?? [])
+            .filter(({ symbol }) => importedSymbols.has(symbol))
+            .map(({ symbol }) => symbol),
+          userId: user.id
+        });
+      } catch (error) {
+        this.logger.error(
+          'Could not invalidate 401(k) portfolio caches',
+          error
+        );
+        throw new ImportValidationError(
+          '401(k) data was saved, but cached values could not be refreshed. Reimport to retry.'
+        );
+      }
+    }
+    if ((isPlan401k || hasPlan401kBackup) && !isDryRun) {
+      void this.plan401kProxyService
+        .refresh({ userId: user.id })
+        .catch((error) => {
+          this.logger.error('Could not refresh 401(k) proxy values', error);
+        });
+    }
     activities.sort((activity1, activity2) => {
       return Number(activity1.date) - Number(activity2.date);
     });
@@ -1179,6 +1745,297 @@ export class ImportService {
     };
   }
 
+  private validatePlan401kBackup(profile: CreateAssetProfileWithMarketDataDto) {
+    const backup = profile.plan401k;
+    if (!backup || profile.dataSource !== DataSource.MANUAL) {
+      throw new ImportValidationError('Invalid 401(k) backup fund');
+    }
+    const allowed = new Set<string>(PLAN_401K_PROXY_SYMBOLS);
+    if (
+      (backup.proxySymbol != null && !allowed.has(backup.proxySymbol)) ||
+      (backup.priorProxySymbol != null &&
+        !allowed.has(backup.priorProxySymbol)) ||
+      !!backup.priorProxySymbol !== !!backup.proxyEffectiveDate ||
+      (backup.priorProxySymbol && !backup.proxySymbol) ||
+      !Array.isArray(backup.observations) ||
+      !Array.isArray(backup.estimates) ||
+      !Array.isArray(backup.distributions) ||
+      !Array.isArray(profile.marketData)
+    ) {
+      throw new ImportValidationError('Invalid 401(k) backup metadata');
+    }
+    const day = (value: string) => {
+      if (typeof value !== 'string') {
+        throw new ImportValidationError('Invalid 401(k) backup date');
+      }
+      const date = new Date(value);
+      if (
+        !Number.isFinite(date.getTime()) ||
+        date.toISOString() !== `${value.slice(0, 10)}T00:00:00.000Z`
+      ) {
+        throw new ImportValidationError('Invalid 401(k) backup date');
+      }
+      return date.toISOString();
+    };
+    const marketPrices = new Map<string, number>();
+    for (const price of profile.marketData) {
+      const date = new Date(price.date);
+      if (
+        !Number.isFinite(date.getTime()) ||
+        !Number.isFinite(price.marketPrice) ||
+        price.marketPrice <= 0 ||
+        marketPrices.has(date.toISOString())
+      ) {
+        throw new ImportValidationError('Invalid 401(k) backup market data');
+      }
+      marketPrices.set(date.toISOString(), price.marketPrice);
+    }
+    const provenanceDates = new Set<string>();
+    for (const price of [...backup.observations, ...backup.estimates]) {
+      const date = day(price.date);
+      if (
+        !Number.isFinite(price.marketPrice) ||
+        price.marketPrice <= 0 ||
+        provenanceDates.has(date)
+      ) {
+        throw new ImportValidationError(
+          'Invalid or conflicting 401(k) backup provenance'
+        );
+      }
+      provenanceDates.add(date);
+    }
+    for (const estimate of backup.estimates) {
+      if (
+        !allowed.has(estimate.proxySymbol) ||
+        !['CALIBRATED', 'DIRECT', 'RETROSPECTIVE'].includes(estimate.kind) ||
+        (estimate.proxyQuoteAt &&
+          !Number.isFinite(new Date(estimate.proxyQuoteAt).getTime()))
+      ) {
+        throw new ImportValidationError('Invalid 401(k) backup estimate');
+      }
+    }
+    const distributionDates = new Set(backup.distributions.map(day));
+    if (distributionDates.size !== backup.distributions.length) {
+      throw new ImportValidationError('Duplicate 401(k) backup distributions');
+    }
+    if (backup.proxyEffectiveDate) {
+      day(backup.proxyEffectiveDate);
+    }
+    if (
+      backup.lastRefreshAt &&
+      !Number.isFinite(new Date(backup.lastRefreshAt).getTime())
+    ) {
+      throw new ImportValidationError('Invalid 401(k) backup refresh date');
+    }
+  }
+
+  private async restorePlan401kBackup(
+    transaction: Prisma.TransactionClient,
+    profile: CreateAssetProfileWithMarketDataDto,
+    userId: string
+  ) {
+    const backup = profile.plan401k;
+    if (!backup) {
+      throw new ImportValidationError('Missing 401(k) backup metadata');
+    }
+    const ownedProfile = await transaction.symbolProfile.findFirst({
+      where: { userId, dataSource: DataSource.MANUAL, symbol: profile.symbol },
+      select: { id: true }
+    });
+    if (!ownedProfile) {
+      throw new ImportValidationError(
+        'The 401(k) backup fund was not imported'
+      );
+    }
+    const symbolProfileId = ownedProfile.id;
+    const existingFund = await transaction.plan401kFund.findUnique({
+      where: { symbolProfileId }
+    });
+    const effectiveDate = backup.proxyEffectiveDate
+      ? new Date(backup.proxyEffectiveDate)
+      : null;
+    if (
+      existingFund &&
+      (existingFund.proxySymbol !== (backup.proxySymbol ?? null) ||
+        existingFund.priorProxySymbol !== (backup.priorProxySymbol ?? null) ||
+        (existingFund.proxyEffectiveDate?.getTime() ?? null) !==
+          (effectiveDate?.getTime() ?? null))
+    ) {
+      throw new ImportValidationError('The 401(k) backup mapping conflicts');
+    }
+    if (!existingFund) {
+      await transaction.plan401kFund.create({
+        data: {
+          symbolProfileId,
+          proxySymbol: backup.proxySymbol ?? null,
+          priorProxySymbol: backup.priorProxySymbol ?? null,
+          proxyEffectiveDate: effectiveDate,
+          lastRefreshAt: backup.lastRefreshAt
+            ? new Date(backup.lastRefreshAt)
+            : null,
+          lastError: backup.lastError ?? null
+        }
+      });
+    }
+
+    const [existingPrices, existingNavs, existingEstimates] = await Promise.all(
+      [
+        transaction.marketData.findMany({
+          where: { dataSource: DataSource.MANUAL, symbol: profile.symbol }
+        }),
+        transaction.plan401kNav.findMany({ where: { symbolProfileId } }),
+        transaction.plan401kEstimate.findMany({ where: { symbolProfileId } })
+      ]
+    );
+    const prices = new Map(
+      existingPrices.map((item) => [item.date.getTime(), item])
+    );
+    const navs = new Map(
+      existingNavs.map((item) => [item.date.getTime(), item])
+    );
+    const estimates = new Map(
+      existingEstimates.map((item) => [item.date.getTime(), item])
+    );
+    const backedUpPrices = new Map(
+      (profile.marketData ?? []).map((item) => [
+        new Date(item.date).getTime(),
+        item
+      ])
+    );
+    const pricesToCreate: Prisma.MarketDataCreateManyInput[] = [];
+    const estimatesToCreate: Prisma.Plan401kEstimateCreateManyInput[] = [];
+    const navDates = new Set(navs.keys());
+    for (const nav of backup.observations) {
+      const date = new Date(nav.date);
+      const key = date.getTime();
+      const existingNav = navs.get(key);
+      const price = prices.get(key);
+      const estimate = estimates.get(key);
+      const backupPrice = backedUpPrices.get(key);
+      const isExistingEstimate =
+        price?.marketPrice !== undefined &&
+        estimate?.marketPrice === price.marketPrice;
+      if (
+        (existingNav && existingNav.marketPrice !== nav.marketPrice) ||
+        (price &&
+          price.marketPrice !== nav.marketPrice &&
+          price.marketPrice !== backupPrice?.marketPrice &&
+          !isExistingEstimate)
+      ) {
+        throw new ImportValidationError(
+          `The 401(k) backup NAV for "${profile.symbol}" on ${nav.date.slice(0, 10)} conflicts with an existing price`
+        );
+      }
+      if (!price && backupPrice) {
+        pricesToCreate.push({
+          dataSource: DataSource.MANUAL,
+          symbol: profile.symbol,
+          date,
+          marketPrice: backupPrice.marketPrice,
+          isCarriedForward: backupPrice.isCarriedForward ?? false
+        });
+      } else if (isExistingEstimate && price.marketPrice !== nav.marketPrice) {
+        await transaction.marketData.update({
+          where: {
+            dataSource_symbol_date: {
+              dataSource: DataSource.MANUAL,
+              symbol: profile.symbol,
+              date
+            }
+          },
+          data: {
+            marketPrice: nav.marketPrice,
+            state: 'CLOSE',
+            isCarriedForward: false
+          }
+        });
+      }
+      navDates.add(key);
+    }
+
+    for (const estimate of backup.estimates) {
+      const date = new Date(estimate.date);
+      const key = date.getTime();
+      if (navDates.has(key) || prices.has(key) || estimates.has(key)) {
+        continue;
+      }
+      const backupPrice = backedUpPrices.get(key);
+      if (backupPrice) {
+        pricesToCreate.push({
+          dataSource: DataSource.MANUAL,
+          symbol: profile.symbol,
+          date,
+          marketPrice: backupPrice.marketPrice,
+          isCarriedForward: backupPrice.isCarriedForward ?? false,
+          state: estimate.proxyQuoteAt ? 'INTRADAY' : 'CLOSE'
+        });
+      }
+      estimatesToCreate.push({
+        symbolProfileId,
+        date,
+        marketPrice: estimate.marketPrice,
+        kind: estimate.kind,
+        proxySymbol: estimate.proxySymbol,
+        proxyQuoteAt: estimate.proxyQuoteAt
+          ? new Date(estimate.proxyQuoteAt)
+          : null
+      });
+    }
+    const provenanceDates = new Set(
+      [...backup.observations, ...backup.estimates].map(({ date }) =>
+        new Date(date).getTime()
+      )
+    );
+    pricesToCreate.push(
+      ...(profile.marketData ?? [])
+        .filter(
+          ({ date }) =>
+            !prices.has(new Date(date).getTime()) &&
+            !provenanceDates.has(new Date(date).getTime())
+        )
+        .map(({ date, marketPrice, isCarriedForward }) => ({
+          dataSource: DataSource.MANUAL,
+          symbol: profile.symbol,
+          date: new Date(date),
+          marketPrice,
+          isCarriedForward: isCarriedForward ?? false
+        }))
+    );
+    if (pricesToCreate.length) {
+      await transaction.marketData.createMany({ data: pricesToCreate });
+    }
+    if (backup.observations.length) {
+      await transaction.plan401kNav.createMany({
+        data: backup.observations.map(({ date, marketPrice }) => ({
+          symbolProfileId,
+          date: new Date(date),
+          marketPrice
+        })),
+        skipDuplicates: true
+      });
+      await transaction.plan401kEstimate.deleteMany({
+        where: {
+          symbolProfileId,
+          date: { in: backup.observations.map(({ date }) => new Date(date)) }
+        }
+      });
+    }
+    if (estimatesToCreate.length) {
+      await transaction.plan401kEstimate.createMany({
+        data: estimatesToCreate
+      });
+    }
+    if (backup.distributions.length) {
+      await transaction.plan401kDistribution.createMany({
+        data: backup.distributions.map((date) => ({
+          symbolProfileId,
+          date: new Date(date)
+        })),
+        skipDuplicates: true
+      });
+    }
+  }
+
   private async extendActivitiesWithErrors({
     activitiesDto,
     assetProfiles,
@@ -1197,39 +2054,6 @@ export class ImportService {
         includeDrafts: true,
         withExcludedAccountsAndActivities: true
       });
-
-    const getDuplicateKey = ({
-      accountId,
-      currency,
-      dataSource,
-      date,
-      fee,
-      quantity,
-      symbol,
-      type,
-      unitPrice
-    }: {
-      accountId?: string | null;
-      currency?: string | null;
-      dataSource: DataSource;
-      date: Date;
-      fee: number;
-      quantity: number;
-      symbol: string;
-      type: Activity['type'];
-      unitPrice: number;
-    }) =>
-      JSON.stringify([
-        accountId ?? null,
-        currency ?? null,
-        dataSource,
-        Math.floor(date.getTime() / 1000),
-        fee,
-        quantity,
-        symbol,
-        type,
-        unitPrice
-      ]);
 
     const seen = new Set(
       existingActivities.map((activity) =>
@@ -1262,6 +2086,7 @@ export class ImportService {
           assetProfiles[getAssetProfileIdentifier({ dataSource, symbol })];
         const key = getDuplicateKey({
           accountId,
+          comment,
           currency: currency ?? assetProfile?.currency,
           dataSource,
           date,

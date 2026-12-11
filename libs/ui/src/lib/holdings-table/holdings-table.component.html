@@ -61,6 +61,48 @@
               }}</small>
             </div>
           }
+          @if (element.plan401kPriceStatus; as status) {
+            <div class="text-body-secondary">
+              <small>
+                @switch (status.kind) {
+                  @case ('ACTUAL') {
+                    <ng-container i18n>Actual NAV</ng-container>
+                  }
+                  @case ('CALIBRATED') {
+                    <ng-container i18n
+                      >Warning: calibrated estimate</ng-container
+                    >
+                  }
+                  @case ('DIRECT') {
+                    <ng-container i18n>Warning: proxy estimate</ng-container>
+                  }
+                  @case ('RETROSPECTIVE') {
+                    <ng-container i18n
+                      >Warning: retrospective estimate</ng-container
+                    >
+                  }
+                  @case ('UNPROXIED') {
+                    <ng-container i18n>Unproxied NAV</ng-container>
+                  }
+                  @case ('STALE') {
+                    @if (status.isEstimate) {
+                      <ng-container i18n
+                        >Warning: stale proxy estimate</ng-container
+                      >
+                    } @else {
+                      <ng-container i18n>Warning: stale price</ng-container>
+                    }
+                  }
+                  @default {
+                    <ng-container i18n>Price source unknown</ng-container>
+                  }
+                }
+                @if (status.proxySymbol) {
+                  ({{ status.proxySymbol }})
+                }
+              </small>
+            </div>
+          }
         </div>
       </td>
     </ng-container>

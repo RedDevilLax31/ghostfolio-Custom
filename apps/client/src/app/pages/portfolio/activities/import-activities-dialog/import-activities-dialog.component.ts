@@ -1,4 +1,10 @@
 import { ImportActivitiesService } from '@ghostfolio/client/services/import-activities.service';
+import {
+  getPlan401kFundName,
+  isPlan401kCsv,
+  isPlan401kDividendType,
+  preparePlan401kImport
+} from '@ghostfolio/client/services/plan-401k-import';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
 import {
   AI_ACTIVITIES_FILE_MAXIMUM_SIZE,
@@ -173,6 +179,7 @@ export class GfImportActivitiesDialogComponent {
       validators: [Validators.required]
     })
   });
+  protected readonly rothAccountControl = new FormControl<string | null>(null);
   protected readonly data =
     inject<ImportActivitiesDialogParams>(MAT_DIALOG_DATA);
   protected dataSource: MatTableDataSource<Activity>;
@@ -206,6 +213,7 @@ export class GfImportActivitiesDialogComponent {
   protected readonly maxActivitiesOfGhostfolioAi = AI_MAX_ACTIVITIES;
   protected mode: 'DIVIDEND';
   protected pageIndex = 0;
+  protected pendingPlan401kFile?: { content: string; name: string };
   protected readonly pageSize = 8;
   protected rowsWithoutMatch: AiActivityRow[] = [];
   protected skippedRows = 0;
@@ -224,6 +232,7 @@ export class GfImportActivitiesDialogComponent {
   private hasChangedUserSettings = false;
   private hasImportedActivities = false;
   private isFidelityCsvImport = false;
+  private isPlan401kImport = false;
   private platforms: CreatePlatformDto[] = [];
   private skippedRowsData: Record<string, unknown>[] = [];
   private sourceRowsByActivityId = new Map<string, Record<string, unknown>[]>();
@@ -322,33 +331,84 @@ export class GfImportActivitiesDialogComponent {
     this.dialogRef.close({ withRefresh: this.hasImportedActivities });
   }
 
-  protected async onImportActivities() {
+  protected async onImportActivities(navOnly = false) {
+    if (
+      this.isPlan401kImport &&
+      !navOnly &&
+      !this.hasComplete401kReinvestments()
+    ) {
+      this.snackBar.open(
+        $localize`Select both the dividend and purchase for each reinvestment.`,
+        $localize`Okay`,
+        { duration: ms('3 seconds') }
+      );
+      return;
+    }
+
     this.isSubmitting.set(true);
 
     try {
       this.snackBar.open('⏳ ' + $localize`Importing data...`);
 
+      const submittedActivities = navOnly
+        ? this.duplicate401kActivities
+        : this.selectedActivities;
+      const selectedProfiles = this.isPlan401kImport
+        ? this.getSelected401kAssetProfiles(submittedActivities)
+        : navOnly
+          ? this.assetProfiles.filter((profile) =>
+              submittedActivities.some(
+                (activity) => this.get401kBackupProfile(activity) === profile
+              )
+            )
+          : this.assetProfiles;
+      const activitiesToImport =
+        this.isPlan401kImport || navOnly
+          ? submittedActivities.map((activity) => {
+              const profile = this.isPlan401kImport
+                ? this.getSelected401kAssetProfiles([activity])[0]
+                : this.get401kBackupProfile(activity);
+              if (!profile) {
+                throw new Error(
+                  'The selected 401(k) activity has no source fund'
+                );
+              }
+              return {
+                ...activity,
+                assetProfile: {
+                  ...activity.assetProfile,
+                  symbol: profile.symbol
+                }
+              };
+            })
+          : submittedActivities;
       const {
         activities,
         equityAwards,
         skippedActivities = []
       } = await this.importActivitiesService.importSelectedActivities({
-        accounts: this.accounts,
-        activities: this.selectedActivities,
-        assetProfiles: this.assetProfiles,
-        equityAwards: this.equityAwards,
-        platforms: this.platforms,
-        selectedAccountId: this.selectedAccountId,
-        tags: this.isFidelityCsvImport
-          ? this.tags.filter(({ id }) =>
-              this.selectedActivities.some((activity) =>
-                activity.tags?.some((tag) => tag.id === id)
+        accounts: navOnly ? [] : this.accounts,
+        activities: activitiesToImport,
+        assetProfiles: selectedProfiles,
+        equityAwards: navOnly ? [] : this.equityAwards,
+        isPlan401k: this.isPlan401kImport,
+        isPlan401kNavOnly: navOnly,
+        platforms: navOnly ? [] : this.platforms,
+        selectedAccountId:
+          this.isPlan401kImport || navOnly ? undefined : this.selectedAccountId,
+        tags: navOnly
+          ? []
+          : this.isFidelityCsvImport || this.isPlan401kImport
+            ? this.tags.filter(({ id }) =>
+                this.selectedActivities.some((activity) =>
+                  activity.tags?.some((tag) => tag.id === id)
+                )
               )
-            )
-          : this.tags
+            : this.tags
       });
 
       this.hasImportedActivities ||= activities.length > 0;
+      this.hasImportedActivities ||= navOnly;
       this.hasImportedActivities ||= (equityAwards?.imported ?? 0) > 0;
       if (equityAwards) {
         this.equityAwardsPreview = undefined;
@@ -357,7 +417,26 @@ export class GfImportActivitiesDialogComponent {
       }
       this.importedCount += activities.length;
 
-      if (skippedActivities.length > 0 || this.duplicateRows > 0) {
+      if (navOnly) {
+        const submittedIds = new Set(submittedActivities.map(({ id }) => id));
+        this.activities = this.activities.filter(
+          ({ id }) => !submittedIds.has(id)
+        );
+        this.dataSource = new MatTableDataSource(this.activities);
+        this.totalItems = this.activities.length;
+        this.isSubmitting.set(false);
+        this.snackBar.open($localize`401(k) NAVs updated.`, $localize`Okay`, {
+          duration: ms('3 seconds')
+        });
+        this.changeDetectorRef.markForCheck();
+        return;
+      }
+
+      if (
+        skippedActivities.length > 0 ||
+        this.duplicateRows > 0 ||
+        (this.isPlan401kImport && this.skippedRows > 0)
+      ) {
         for (const activity of skippedActivities) {
           const selectedActivity =
             this.selectedActivities[activity.importIndex ?? -1];
@@ -440,7 +519,7 @@ export class GfImportActivitiesDialogComponent {
     }
   }
 
-  protected onFileSelected({
+  protected async onFileSelected({
     file,
     stepper
   }: {
@@ -463,7 +542,89 @@ export class GfImportActivitiesDialogComponent {
       return;
     }
 
-    this.handleFile({ file, stepper });
+    this.pendingPlan401kFile = undefined;
+    if (file.name.toLowerCase().endsWith('.csv')) {
+      try {
+        const content = await file.text();
+        if (isPlan401kCsv(content)) {
+          this.pendingPlan401kFile = { content, name: file.name };
+          this.changeDetectorRef.markForCheck();
+          return;
+        }
+      } catch (error) {
+        console.error(error);
+        this.snackBar.open(
+          $localize`The file could not be read. Please try again.`,
+          $localize`Okay`,
+          { duration: ms('3 seconds') }
+        );
+        return;
+      }
+    }
+
+    await this.handleFile({ file, stepper });
+  }
+
+  protected async onPreview401k(stepper: MatStepper) {
+    const traditionalAccountId = this.selectedAccountId;
+    const rothAccountId = this.rothAccountControl.value;
+    const file = this.pendingPlan401kFile;
+    if (
+      !file ||
+      !traditionalAccountId ||
+      !rothAccountId ||
+      traditionalAccountId === rothAccountId ||
+      !this.data.user.accounts.some(({ id }) => id === traditionalAccountId) ||
+      !this.data.user.accounts.some(({ id }) => id === rothAccountId)
+    ) {
+      this.snackBar.open(
+        $localize`Select distinct traditional and Roth accounts.`,
+        $localize`Okay`,
+        { duration: ms('3 seconds') }
+      );
+      return;
+    }
+
+    this.snackBar.open('⏳ ' + $localize`Validating data...`);
+    try {
+      const prepared = preparePlan401kImport({
+        fileContent: file.content,
+        rothAccountId,
+        traditionalAccountId,
+        userTags: this.data.user.tags ?? []
+      });
+      const result = await this.importActivitiesService.importJson({
+        activities: prepared.activities,
+        assetProfiles: prepared.assetProfiles,
+        isDryRun: true,
+        isPlan401k: true,
+        tags: prepared.tags
+      });
+      this.isPlan401kImport = true;
+      this.isFidelityCsvImport = false;
+      this.accounts = [];
+      this.platforms = [];
+      this.equityAwards = [];
+      this.assetProfiles = prepared.assetProfiles;
+      this.tags = prepared.tags;
+      this.skippedRows = prepared.skippedRowsData.length;
+      this.duplicateRows = 0;
+      this.errorMessages = [];
+      this.setImportPreview({
+        activities: result.activities,
+        skippedRowsData: prepared.skippedRowsData,
+        sourceRows: prepared.sourceRows
+      });
+      this.dataSource = new MatTableDataSource(result.activities.reverse());
+      this.pageIndex = 0;
+      this.totalItems = result.activities.length;
+    } catch (error) {
+      console.error(error);
+      this.handleImportError({ activities: [], error });
+    } finally {
+      this.snackBar.dismiss();
+      this.showSelectActivitiesStep(stepper);
+    }
   }
 
   protected onGhostfolioAiChange({ checked }: MatCheckboxChange) {
@@ -525,6 +686,9 @@ export class GfImportActivitiesDialogComponent {
     this.equityAwardsPreview = undefined;
     this.equityAwardsResult = undefined;
     this.isFidelityCsvImport = false;
+    this.isPlan401kImport = false;
+    this.pendingPlan401kFile = undefined;
+    this.rothAccountControl.reset();
     this.errorMessages = [];
     this.importStep = ImportStep.SELECT_ACTIVITIES;
     this.isMaxActivitiesOfGhostfolioAiReached = false;
@@ -613,6 +777,7 @@ export class GfImportActivitiesDialogComponent {
     this.skippedRowsData = [];
     this.sourceRowsByActivityId.clear();
     this.isFidelityCsvImport = false;
+    this.isPlan401kImport = false;
 
     const selectedAccountId = this.selectedAccountId;
     if (
@@ -982,6 +1147,68 @@ export class GfImportActivitiesDialogComponent {
       fileName: 'ghostfolio-skipped-import-rows.csv',
       format: 'string'
     });
+  }
+
+  protected get duplicate401kActivities() {
+    return this.activities.filter(
+      (activity) =>
+        activity.error?.code === 'IS_DUPLICATE' &&
+        (this.isPlan401kImport || !!this.get401kBackupProfile(activity))
+    );
+  }
+
+  private get401kBackupProfile(activity: Activity) {
+    const source = this.sourceRowsByActivityId.get(activity.id)?.[0];
+    return this.assetProfiles.find(
+      (profile) =>
+        profile.plan401k &&
+        profile.symbol === source?.['symbol'] &&
+        profile.dataSource === source?.['dataSource']
+    );
+  }
+
+  private getSelected401kAssetProfiles(activities: Activity[]) {
+    const selectedFunds = new Set<string>();
+    for (const activity of activities) {
+      const source = this.sourceRowsByActivityId.get(activity.id)?.[0];
+      const fund = source?.['FUND'];
+      const plan = source?.['PLAN'];
+      if (typeof fund !== 'string' || typeof plan !== 'string') {
+        throw new Error('The selected 401(k) activity has no source fund');
+      }
+      selectedFunds.add(getPlan401kFundName(plan, fund));
+    }
+
+    return this.assetProfiles.filter(
+      ({ name }) => name && selectedFunds.has(name)
+    );
+  }
+
+  private hasComplete401kReinvestments() {
+    const selectedIds = new Set(this.selectedActivities.map(({ id }) => id));
+    const selectionBySource = new Map<Record<string, unknown>, boolean[]>();
+    for (const activity of this.activities) {
+      if (activity.error) {
+        continue;
+      }
+      const source = this.sourceRowsByActivityId.get(activity.id)?.[0];
+      const sourceType = source?.['ACTIVITY TYPE'];
+      if (
+        !source ||
+        typeof sourceType !== 'string' ||
+        !isPlan401kDividendType(sourceType)
+      ) {
+        continue;
+      }
+      const selection = selectionBySource.get(source) ?? [];
+      selection.push(selectedIds.has(activity.id));
+      selectionBySource.set(source, selection);
+    }
+    return [...selectionBySource.values()].every(
+      (selection) =>
+        selection.length === 1 ||
+        selection.every((isSelected) => isSelected === selection[0])
+    );
   }
 
   private setImportPreview({

@@ -189,6 +189,52 @@ model MarketData {
   @@index([symbol])
 }
 
+model Plan401kFund {
+  symbolProfileId    String                 @id
+  symbolProfile      SymbolProfile          @relation(fields: [symbolProfileId], references: [id], onDelete: Cascade)
+  proxySymbol        String?
+  priorProxySymbol   String?
+  proxyEffectiveDate DateTime?
+  lastRefreshAt      DateTime?
+  lastError          String?
+  observations       Plan401kNav[]
+  estimates          Plan401kEstimate[]
+  distributions      Plan401kDistribution[]
+}
+
+model Plan401kNav {
+  symbolProfileId String
+  fund            Plan401kFund @relation(fields: [symbolProfileId], references: [symbolProfileId], onDelete: Cascade)
+  date            DateTime
+  marketPrice     Float
+  createdAt       DateTime     @default(now())
+
+  @@id([symbolProfileId, date])
+  @@index([date])
+}
+
+model Plan401kDistribution {
+  symbolProfileId String
+  fund            Plan401kFund @relation(fields: [symbolProfileId], references: [symbolProfileId], onDelete: Cascade)
+  date            DateTime
+
+  @@id([symbolProfileId, date])
+}
+
+model Plan401kEstimate {
+  symbolProfileId String
+  fund            Plan401kFund         @relation(fields: [symbolProfileId], references: [symbolProfileId], onDelete: Cascade)
+  date            DateTime
+  marketPrice     Float
+  kind            Plan401kEstimateKind
+  proxySymbol     String
+  proxyQuoteAt    DateTime?
+  updatedAt       DateTime             @updatedAt
+
+  @@id([symbolProfileId, date])
+  @@index([date])
+}
+
 model Order {
   account         Account?      @relation(fields: [accountId, accountUserId], references: [id, userId])
   accountId       String?
@@ -259,6 +305,7 @@ model SymbolProfile {
   isActive               Boolean                @default(true)
   isin                   String?
   name                   String?
+  plan401kFund           Plan401kFund?
   scraperConfiguration   Json?
   sectors                Json?
   symbol                 String
@@ -472,6 +519,12 @@ enum DataSource {
 enum MarketDataState {
   CLOSE
   INTRADAY
+}
+
+enum Plan401kEstimateKind {
+  CALIBRATED
+  DIRECT
+  RETROSPECTIVE
 }
 
 enum Provider {

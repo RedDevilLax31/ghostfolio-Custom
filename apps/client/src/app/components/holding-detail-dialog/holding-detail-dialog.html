@@ -20,6 +20,79 @@
       </div>
     </div>
 
+    @if (plan401kPriceStatus; as status) {
+      <div class="mb-3 text-body-secondary text-center">
+        @switch (status.kind) {
+          @case ('ACTUAL') {
+            <span i18n>Actual plan NAV.</span>
+          }
+          @case ('CALIBRATED') {
+            <span i18n
+              >Warning: calibrated proxy estimate, not an actual plan NAV.</span
+            >
+          }
+          @case ('DIRECT') {
+            <span i18n
+              >Warning: direct proxy estimate, not an actual plan NAV.</span
+            >
+          }
+          @case ('RETROSPECTIVE') {
+            <span i18n
+              >Warning: retrospective estimate, not an actual plan NAV.</span
+            >
+          }
+          @case ('UNPROXIED') {
+            <span i18n>No proxy is configured for this fund.</span>
+          }
+          @case ('STALE') {
+            @if (status.isEstimate) {
+              <span i18n
+                >Warning: this is a stale proxy estimate; a current comparable
+                value is unavailable.</span
+              >
+            } @else {
+              <span i18n
+                >Warning: this price is stale; a current comparable proxy
+                estimate is unavailable.</span
+              >
+            }
+          }
+          @default {
+            <span i18n>The source of the current price is unknown.</span>
+          }
+        }
+        @if (status.proxySymbol) {
+          <span i18n> Proxy: {{ status.proxySymbol }}.</span>
+        }
+        @if (status.lastNavDate) {
+          <span i18n>
+            Last actual NAV:
+            {{ status.lastNavDate | date: 'mediumDate' : 'UTC' }}.</span
+          >
+        }
+        @if (status.priceDate) {
+          <span i18n>
+            Price date:
+            {{ status.priceDate | date: 'mediumDate' : 'UTC' }}.</span
+          >
+        }
+        @if (status.proxyQuoteAt) {
+          <span i18n>
+            Proxy quote: {{ status.proxyQuoteAt | date: 'medium' }}.</span
+          >
+        }
+        @if (status.isEstimate) {
+          <span i18n>
+            Estimates may be inaccurate, especially across distributions.</span
+          >
+        }
+        <span i18n>
+          Historical prices may be estimates and can be inaccurate, especially
+          across distributions.</span
+        >
+      </div>
+    }
+
     <gf-line-chart
       class="mb-4"
       [benchmarkDataItems]="benchmarkDataItems"

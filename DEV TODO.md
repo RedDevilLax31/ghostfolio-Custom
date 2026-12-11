@@ -8,6 +8,11 @@
 - [x] Admin access to all accounts on server to switch back and forth between them all - Use Admin Control > Users to switch; security, sharing, and server-wide admin operations are protected while switched.
 - [x] Draft mode in the activities table to show drafts that need correcting - The Drafts only filter combines with the other activity filters. Bulk export and delete apply to all matching drafts, including those on other pages.
 - [ ] Add a last refresh date to the individual holdings in the gather market data tab on the admin page
+- [ ] loading symbols or spinning to make it look responsive and not stuck during bulk import process
+- [ ] add an import completed popup after bulk import is finished
+- [ ] add filters max, 5y, 3y, 1y, ytd, 1m, 1w, 1day to charts - Accounts, overview, holdings,
+- [ ] add a page for the days analysis
+- [ ] add Filter to activities for specific holding
 
 ## Bugfixes
 
@@ -29,19 +34,19 @@
   - [x] fix dividend handling process
   - [x] import specific processes based on platform of the account
 - [x] Correct Fidelity import process - Fidelity brokerage CSVs are imported locally in USD for Fidelity accounts. Unsupported transactions and cash reinvestments are available in the skipped-rows download; cash balances are not updated. - Vested RSU acquisitions are imported as drafts tagged `Vested RSUs`. Enter the vest-date cost basis from the vesting records and remove `DRAFT` after correcting the activity. Drafts are excluded from portfolio calculations until corrected.
-- [ ] Correct 401k import process (needs to split roth and trad transactions)
+- [x] Correct 401k import process (needs to split roth and trad transactions)
 - [x] Prevent duplicate records from loading - Duplicate imports are checked by account, timestamp, type, asset, quantity, price, currency, and fees. Skipped rows can be downloaded from the import preview. - Simultaneous imports are not serialized and may still race; matching transactions can represent legitimate separate trades.
 - [ ] Does this handle stock splits? - vanguard - should this be manual as its really an exception process?
 - [ ] Does this handle company merges? - vanguard - should this be manual as its really an exception process?
-- [ ] Run automatic data gathering for any new holdings imported
 
 ## Account Types
 
 - [x] Add RSU support
 - [x] Add options support
-- [ ] Add proxy values for 401(k) holdings to map to current prices
+- [x] Add proxy values for 401(k) holdings to map to current prices - Supported funds use estimates anchored to imported NAVs; unavailable or unsuitable proxy data remains stale or unproxied.
 - [x] Add Platform selection (vanguard, Fidelity, JNJ 401k) 9% to 18% = 9% used
 - [x] Add Account type (Roth IRA, Taxable Brokerage, Traditional IRA, Roth 401K, Traditional 401K) 19% to 24% = 5% used
+- [ ] add zillow
 
 ## Planning
 
@@ -66,3 +71,4 @@
 - [x] SSH coding set up with laptop
 - [ ] Is automatic data gathering needed after a certain amount of time?
 - [x] Reset admin passcode to regular password
+- [ ] encrypted backup process

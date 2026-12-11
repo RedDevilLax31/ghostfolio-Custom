@@ -3,11 +3,20 @@ import { UserService } from '@ghostfolio/client/services/user/user.service';
 import { Activity } from '@ghostfolio/common/interfaces';
 import { DataService } from '@ghostfolio/ui/services';
 
+import { CommonModule } from '@angular/common';
+import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { ReactiveFormsModule } from '@angular/forms';
 import '@angular/localize/init';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { MatStepper } from '@angular/material/stepper';
+import { MatStepper, MatStepperModule } from '@angular/material/stepper';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { of } from 'rxjs';
 
 import { GfImportActivitiesDialogComponent } from './import-activities-dialog.component';
 
@@ -206,6 +215,97 @@ describe('GfImportActivitiesDialogComponent', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('updates NAVs for duplicate-only 401(k) files without importing activities', async () => {
+    component['isPlan401kImport'] = true;
+    component['assetProfiles'] = [
+      {
+        currency: 'USD',
+        dataSource: 'MANUAL',
+        name: '401(k) Plan: Fund',
+        symbol: 'GF_401K_NEW',
+        marketData: [{ date: '2024-01-03', marketPrice: 11 }]
+      }
+    ];
+    const duplicate = {
+      id: 'duplicate',
+      importIndex: 0,
+      assetProfile: { dataSource: 'MANUAL', symbol: 'GF_401K_EXISTING' },
+      error: { code: 'IS_DUPLICATE' }
+    } as Activity;
+    component['setImportPreview']({
+      activities: [duplicate],
+      sourceRows: [{ PLAN: 'Plan', FUND: 'Fund' }]
+    });
+    importSelectedActivities.mockResolvedValue({
+      activities: [],
+      skippedActivities: [{ importIndex: 0, error: { code: 'IS_DUPLICATE' } }]
+    });
+
+    await component['onImportActivities'](true);
+
+    expect(importSelectedActivities).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isPlan401k: true,
+        isPlan401kNavOnly: true,
+        activities: [
+          expect.objectContaining({
+            assetProfile: expect.objectContaining({ symbol: 'GF_401K_NEW' })
+          })
+        ],
+        assetProfiles: [expect.objectContaining({ symbol: 'GF_401K_NEW' })],
+        tags: []
+      })
+    );
+    expect(component['duplicate401kActivities']).toEqual([]);
+    component['onCancel']();
+    expect(close).toHaveBeenCalledWith({ withRefresh: true });
+  });
+
+  it('restores backup provenance for duplicate activities without other backup data', async () => {
+    const profile = {
+      currency: 'USD',
+      dataSource: 'MANUAL' as const,
+      name: '401(k) Plan: Fund',
+      symbol: 'GF_401K_BACKUP',
+      marketData: [],
+      plan401k: { observations: [], estimates: [], distributions: [] }
+    };
+    component['assetProfiles'] = [profile];
+    component['accounts'] = [{ id: 'unrelated' }] as never;
+    const duplicate = {
+      id: 'duplicate',
+      importIndex: 0,
+      assetProfile: { dataSource: 'MANUAL', symbol: 'GF_401K_EXISTING' },
+      error: { code: 'IS_DUPLICATE' }
+    } as Activity;
+    component['setImportPreview']({
+      activities: [duplicate],
+      sourceRows: [{ symbol: profile.symbol, dataSource: 'MANUAL' }]
+    });
+    importSelectedActivities.mockResolvedValue({
+      activities: [],
+      skippedActivities: []
+    });
+
+    await component['onImportActivities'](true);
+
+    expect(importSelectedActivities).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isPlan401k: false,
+        isPlan401kNavOnly: true,
+        accounts: [],
+        platforms: [],
+        equityAwards: [],
+        assetProfiles: [profile],
+        activities: [
+          expect.objectContaining({
+            assetProfile: expect.objectContaining({ symbol: profile.symbol })
+          })
+        ]
+      })
+    );
+  });
+
   it('displays a spreadsheet validation error and clears a previous preview', async () => {
     const previousActivities = [
       { id: 'previous', importIndex: 0 }
@@ -307,6 +407,105 @@ describe('GfImportActivitiesDialogComponent', () => {
     expect(ai).toHaveBeenCalled();
     expect(importFidelityCsv).not.toHaveBeenCalled();
   });
+
+  it('detects a 401(k) CSV before Fidelity and preserves destination accounts on submission', async () => {
+    component['accountForm'].controls.accountId.setValue('fidelity');
+    component['rothAccountControl'].setValue('vanguard');
+    const header =
+      'VALUATION DATE,POSTING DATE,ACTIVITY TYPE,PLAN,ACCOUNT,FUND,AMOUNT,FUND NAV/PRICE,FUND UNITS\n';
+    const content =
+      header +
+      '01-01-2024,01-03-2024,Pre-tax Contributions,Plan,Pre-tax Contributions,Fund,20,10,2\n' +
+      '01-02-2024,01-02-2024,Roth 401(k),Plan,Roth 401(k),Fund,10,10,1\n';
+    const next = jest.fn();
+    importJson.mockImplementationOnce(async ({ activities, tags }) => ({
+      activities: activities.map((activity, index) => ({
+        ...activity,
+        id: `preview-${index}`,
+        date: new Date(activity.date),
+        assetProfile: {
+          symbol: activity.symbol,
+          dataSource: activity.dataSource,
+          currency: activity.currency
+        },
+        importIndex: index,
+        tags: tags.filter((tag) => activity.tags.includes(tag.id))
+      }))
+    }));
+
+    await component['onFileSelected']({
+      file: { name: 'plan.csv', text: async () => content } as File,
+      stepper: { next } as unknown as MatStepper
+    });
+    expect(importFidelityCsv).not.toHaveBeenCalled();
+    expect(importJson).not.toHaveBeenCalled();
+    await component['onPreview401k']({ next } as unknown as MatStepper);
+
+    expect(importJson.mock.calls[0][0].isPlan401k).toBe(true);
+    expect(
+      importJson.mock.calls[0][0].activities.map(({ accountId }) => accountId)
+    ).toEqual(['fidelity', 'vanguard']);
+    component['updateSelection']([component['selectedActivities'][0]]);
+    importSelectedActivities.mockResolvedValueOnce({
+      activities: component['selectedActivities'],
+      skippedActivities: []
+    });
+    await component['onImportActivities']();
+    const submission = importSelectedActivities.mock.calls[0][0];
+    expect(submission.selectedAccountId).toBeUndefined();
+    expect(
+      submission.activities.map(({ accountId }) => accountId).sort()
+    ).toEqual(['vanguard']);
+    expect(submission.assetProfiles[0].marketData).toHaveLength(2);
+    expect(submission.isPlan401k).toBe(true);
+  });
+
+  it.each(['Dividends', 'J&J Stock Dividend Payout'])(
+    'prevents a partial %s reinvestment and retains skipped rows after import',
+    async (type) => {
+      component['accountForm'].controls.accountId.setValue('fidelity');
+      component['rothAccountControl'].setValue('vanguard');
+      component['pendingPlan401kFile'] = {
+        name: 'plan.csv',
+        content:
+          'VALUATION DATE,POSTING DATE,ACTIVITY TYPE,PLAN,ACCOUNT,FUND,AMOUNT,FUND NAV/PRICE,FUND UNITS\n' +
+          `01-01-2024,01-01-2024, ${type} ,Plan,Roth 401(k),Fund,10,10,1\n` +
+          '01-01-2024,01-01-2024,,Plan,Roth 401(k),Fund,10,10,1\n'
+      };
+      importJson.mockImplementationOnce(async ({ activities }) => ({
+        activities: activities.map((activity, index) => ({
+          ...activity,
+          id: `preview-${index}`,
+          date: new Date(activity.date),
+          assetProfile: {
+            symbol: activity.symbol,
+            dataSource: activity.dataSource,
+            currency: activity.currency
+          },
+          importIndex: index,
+          tags: []
+        }))
+      }));
+      await component['onPreview401k']({
+        next: jest.fn()
+      } as unknown as MatStepper);
+      const activities = [...component['selectedActivities']];
+      component['updateSelection']([activities[0]]);
+      await component['onImportActivities']();
+      expect(importSelectedActivities).not.toHaveBeenCalled();
+
+      component['updateSelection'](activities);
+      importSelectedActivities.mockResolvedValueOnce({
+        activities,
+        skippedActivities: []
+      });
+      await component['onImportActivities']();
+      expect(component['importedCount']).toBe(2);
+      expect(component['skippedRowsFileContent']).toBeDefined();
+      expect(close).not.toHaveBeenCalled();
+    }
+  );
+
   it('shows and selects new spreadsheet activities while excluding duplicates', async () => {
     const newActivity = { id: 'new', importIndex: 0 } as Activity;
     const duplicate = {
@@ -374,4 +573,79 @@ describe('GfImportActivitiesDialogComponent', () => {
     ]);
     expect(component['details']).toEqual([activity]);
   });
+});
+
+describe('GfImportActivitiesDialogComponent account layout', () => {
+  it.each([false, true])(
+    'places account selectors after the import content (401(k): %s)',
+    async (is401k) => {
+      TestBed.configureTestingModule({
+        imports: [GfImportActivitiesDialogComponent],
+        providers: [
+          provideNoopAnimations(),
+          {
+            provide: MAT_DIALOG_DATA,
+            useValue: {
+              deviceType: 'desktop',
+              user: { accounts: [], permissions: [], settings: {}, tags: [] }
+            }
+          },
+          {
+            provide: MatDialogRef,
+            useValue: { afterClosed: () => of(undefined) }
+          },
+          { provide: MatSnackBar, useValue: {} },
+          { provide: ImportActivitiesService, useValue: {} },
+          { provide: DataService, useValue: {} },
+          { provide: UserService, useValue: {} }
+        ]
+      }).overrideComponent(GfImportActivitiesDialogComponent, {
+        set: {
+          imports: [
+            CommonModule,
+            MatButtonModule,
+            MatCheckboxModule,
+            MatFormFieldModule,
+            MatSelectModule,
+            MatStepperModule,
+            ReactiveFormsModule
+          ],
+          schemas: [NO_ERRORS_SCHEMA]
+        }
+      });
+
+      const fixture = TestBed.createComponent(
+        GfImportActivitiesDialogComponent
+      );
+      if (is401k) {
+        fixture.componentInstance['pendingPlan401kFile'] = {
+          content: '',
+          name: 'plan.csv'
+        };
+      }
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const form: HTMLFormElement = fixture.nativeElement.querySelector('form');
+      const children = [...form.children];
+      const fileDrop = form.querySelector('gf-file-drop-area')!;
+      const fields = [...form.querySelectorAll('mat-form-field')];
+      expect(children.indexOf(fileDrop)).toBeLessThan(
+        children.indexOf(fields[0])
+      );
+      expect(fields.map((field) => field.textContent?.trim())).toEqual(
+        is401k
+          ? ['Traditional 401(k) account', 'Roth 401(k) account']
+          : ['Account']
+      );
+      if (is401k) {
+        expect(children.indexOf(fields[1])).toBe(
+          children.indexOf(fields[0]) + 1
+        );
+        expect(children.at(-1)?.textContent).toContain('Preview 401(k) import');
+      } else {
+        expect(children.at(-1)).toBe(fields[0]);
+      }
+    }
+  );
 });

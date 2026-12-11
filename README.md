@@ -305,6 +305,55 @@ The endpoint answers without a check of the database or _Redis_. It is suitable 
 
 ### Import Portfolio Data
 
+The activities import recognizes the 401(k) CSV format with valuation date,
+posting date, account, fund, NAV and units columns. Select an existing
+traditional account first, then select a separate Roth account after choosing
+the file. Employee, company-match and Roth contribution rows receive distinct
+tags; transfers and dividends keep their source in the activity comment without
+a contribution tag. Existing imported activities are not retagged automatically.
+Rows with a blank activity type and negative units are treated as sells.
+`Dividends` and `J&J Stock Dividend Payout` are recorded as dividend income
+and a reinvestment purchase.
+The valuation date is used for activities; the posting date is retained in the
+note. Review and download skipped or duplicate rows before leaving the preview,
+and verify the imported balances against your plan statements. Rows with
+unsupported types, conflicting NAVs or amounts that do not reconcile with units
+and NAV are reported instead of imported. Indistinguishable repeated rows are
+also skipped for manual review; the file does not provide a unique transaction
+identifier. Download the skipped-row report and reconcile it with your records.
+The selected 401(k) activities, new tags, fund profiles and NAVs are saved in
+one database transaction.
+
+Plan funds are custom assets named `401(k) <plan>: <fund>`. For each selected
+fund, valid non-conflicting NAVs are also retained from unselected or unsupported
+transactions in the file; those transactions themselves are not imported.
+New funds use readable, unique `GF_401K_` symbols; existing fund symbols are
+reused on subsequent imports.
+For recognized funds in the Salaried Savings Plan, estimates use public
+proxies: Russell 3000 → IWV, U.S. Small Cap → IWM, Diversified Equity → IVV
+before December 29, 2023 and IWB afterward, International Equity and
+International Equity Index → ACWX, Intermediate Bond and U.S. Bond Index →
+AGG, U.S. Government Securities → SGOV, and J&J Stock → JNJ. Fixed Interest,
+Balanced and Target Retirement 2055 remain unproxied. These mappings are
+approximations, not investments in the ETFs.
+
+Actual imported NAVs take precedence. Estimates follow proxy price changes
+one-for-one; gaps between actual NAVs are estimated retrospectively.
+Estimates use split-adjusted proxy prices without reinvesting proxy dividends,
+including across distributions, so they may differ materially from actual plan
+NAVs. A new NAV reanchors estimates. Proxy data is refreshed after imports and
+hourly when data gathering is enabled. If the provider or comparable proxy
+history is unavailable, the last valid estimate or NAV remains visible and is
+marked stale. The holdings display warns when prices are estimates. Only public
+proxy symbols are requested from the provider.
+
+Use **Update 401(k) prices for duplicate funds** in the import preview to save
+NAVs from a duplicate-only CSV without importing activities again. Portfolio
+exports preserve fund mappings, actual NAVs, distributions and estimate
+provenance with their custom assets. The same action restores this data for
+already-imported activities in a JSON backup. A restore rejects conflicting
+actual NAVs and preserves existing unknown manual prices.
+
 Full exports include the owner's equity awards, vesting schedules and dated
 delivery, exercise and forfeiture adjustments. Importing the same backup again
 skips awards already restored; an interrupted import can be retried. Award

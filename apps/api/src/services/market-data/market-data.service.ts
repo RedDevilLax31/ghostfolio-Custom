@@ -229,13 +229,24 @@ export class MarketDataService {
    * with $transaction
    */
   public async updateMany({
-    data
+    data,
+    transaction
   }: {
     data: Prisma.MarketDataUpdateInput[];
+    transaction?: Prisma.TransactionClient;
   }): Promise<MarketData[]> {
+    if (!transaction) {
+      // The default 5 s transaction timeout is too short for large batches
+      return this.prismaService.$transaction(
+        (prisma) => this.updateMany({ data, transaction: prisma }),
+        { timeout: DEFAULT_PROCESSOR_GATHER_HISTORICAL_MARKET_DATA_TIMEOUT }
+      );
+    }
+
+    const prisma = transaction;
     const upsertPromises = data.map(
       ({ dataSource, date, isCarriedForward, marketPrice, symbol, state }) => {
-        return this.prismaService.marketData.upsert({
+        return prisma.marketData.upsert({
           create: {
             dataSource: dataSource as DataSource,
             date: date as Date,
@@ -260,6 +271,6 @@ export class MarketDataService {
       }
     );
 
-    return this.prismaService.$transaction(upsertPromises);
+    return Promise.all(upsertPromises);
   }
 }

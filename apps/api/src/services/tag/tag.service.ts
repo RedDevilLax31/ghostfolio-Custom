@@ -137,10 +137,12 @@ export class TagService {
 
   public async validateTagIds({
     tagIds,
-    userId
+    userId,
+    transaction
   }: {
     tagIds: string[];
     userId: string;
+    transaction?: Prisma.TransactionClient;
   }) {
     if (!tagIds?.length) {
       return;
@@ -155,7 +157,7 @@ export class TagService {
 
     const uniqueTagIds = Array.from(new Set(tagIds));
 
-    const tagsCount = await this.prismaService.tag.count({
+    const tagsCount = await (transaction ?? this.prismaService).tag.count({
       where: {
         id: { in: uniqueTagIds },
         OR: [{ userId }, { userId: null }]

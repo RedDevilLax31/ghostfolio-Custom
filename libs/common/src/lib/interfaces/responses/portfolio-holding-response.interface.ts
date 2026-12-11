@@ -6,6 +6,8 @@ import {
 } from '@ghostfolio/common/interfaces';
 import type { Tag } from '@ghostfolio/prisma/browser';
 
+import { Plan401kPriceStatus } from '../plan-401k-price-status.interface';
+
 export interface PortfolioHoldingResponse {
   activitiesCount: number;
   assetProfile: Pick<
@@ -35,6 +37,7 @@ export interface PortfolioHoldingResponse {
   historicalData: HistoricalDataItem[];
   investmentInBaseCurrencyWithCurrencyEffect: number;
   marketPrice: number;
+  plan401kPriceStatus?: Plan401kPriceStatus;
   marketPriceMax: number;
   marketPriceMin: number;
   netPerformance: number;

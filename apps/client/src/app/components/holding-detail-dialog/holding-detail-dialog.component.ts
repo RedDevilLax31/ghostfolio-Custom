@@ -22,6 +22,7 @@ import {
   NullableLineChartItem,
   User
 } from '@ghostfolio/common/interfaces';
+import { Plan401kPriceStatus } from '@ghostfolio/common/interfaces/plan-401k-price-status.interface';
 import { hasPermission, permissions } from '@ghostfolio/common/permissions';
 import { internalRoutes } from '@ghostfolio/common/routes/routes';
 import { AccountWithValue } from '@ghostfolio/common/types';
@@ -40,6 +41,7 @@ import { DataService, PresentationModeService } from '@ghostfolio/ui/services';
 import { GfTagsSelectorComponent } from '@ghostfolio/ui/tags-selector';
 import { GfValueComponent } from '@ghostfolio/ui/value';
 
+import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -101,6 +103,7 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'd-flex flex-column h-100' },
   imports: [
+    DatePipe,
     GfAccountsTableComponent,
     GfActivitiesTableComponent,
     GfDataProviderCreditsComponent,
@@ -172,6 +175,7 @@ export class GfHoldingDetailDialogComponent implements OnInit {
   protected readonly isUUID = isUUID;
   protected marketDataItems: MarketData[] = [];
   protected marketPrice: number;
+  protected plan401kPriceStatus?: Plan401kPriceStatus;
   protected marketPriceMax: number;
   protected marketPriceMaxPrecision = 2;
   protected marketPriceMin: number;
@@ -339,12 +343,14 @@ export class GfHoldingDetailDialogComponent implements OnInit {
           marketPriceMin,
           netPerformancePercentWithCurrencyEffect,
           netPerformanceWithCurrencyEffect,
+          plan401kPriceStatus,
           quantity,
           tags,
           value
         }) => {
           this.activitiesCount = activitiesCount;
           this.assetProfile = assetProfile;
+          this.plan401kPriceStatus = plan401kPriceStatus;
           this.averagePrice = averagePrice;
 
           if (

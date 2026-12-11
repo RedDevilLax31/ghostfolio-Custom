@@ -28,9 +28,12 @@ export class SymbolProfileService {
   public constructor(private readonly prismaService: PrismaService) {}
 
   public async add(
-    assetProfile: Prisma.SymbolProfileCreateInput
+    assetProfile: Prisma.SymbolProfileCreateInput,
+    transaction?: Prisma.TransactionClient
   ): Promise<SymbolProfile | never> {
-    return this.prismaService.symbolProfile.create({ data: assetProfile });
+    return (transaction ?? this.prismaService).symbolProfile.create({
+      data: assetProfile
+    });
   }
 
   public async delete({ dataSource, symbol }: AssetProfileIdentifier) {

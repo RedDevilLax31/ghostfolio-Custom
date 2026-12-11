@@ -2,6 +2,7 @@ import { Market, MarketAdvanced } from '@ghostfolio/common/types';
 import type { Tag } from '@ghostfolio/prisma/browser';
 
 import { EnhancedAssetProfile } from './enhanced-asset-profile.interface';
+import { Plan401kPriceStatus } from './plan-401k-price-status.interface';
 
 export interface PortfolioPosition {
   activitiesCount: number;
@@ -33,6 +34,7 @@ export interface PortfolioPosition {
   marketChange?: number;
   marketChangePercent?: number;
   marketPrice: number;
+  plan401kPriceStatus?: Plan401kPriceStatus;
   markets?: { [key in Market]: number };
   marketsAdvanced?: { [key in MarketAdvanced]: number };
   netPerformance: number;

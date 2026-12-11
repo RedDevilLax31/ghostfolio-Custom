@@ -218,6 +218,7 @@
       "executor": "@nx/angular:dev-server",
       "options": {
         "buildTarget": "client:build",
+        "host": "127.0.0.1",
         "proxyConfig": "apps/client/proxy.conf.json",
         "ssl": true,
         "sslCert": "apps/client/localhost.cert",

@@ -7,6 +7,7 @@ import { ConfigurationModule } from '@ghostfolio/api/services/configuration/conf
 import { DataProviderModule } from '@ghostfolio/api/services/data-provider/data-provider.module';
 import { ExchangeRateDataModule } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.module';
 import { MarketDataModule } from '@ghostfolio/api/services/market-data/market-data.module';
+import { Plan401kProxyModule } from '@ghostfolio/api/services/plan-401k-proxy/plan-401k-proxy.module';
 import { PlatformModule } from '@ghostfolio/api/services/platform/platform.module';
 import { PrismaModule } from '@ghostfolio/api/services/prisma/prisma.module';
 import { DataGatheringQueueModule } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.module';
@@ -29,6 +30,7 @@ import { ImportService } from './import.service';
     ExchangeRateDataModule,
     EquityAwardsModule,
     MarketDataModule,
+    Plan401kProxyModule,
     PlatformModule,
     PrismaModule,
     PortfolioModule,

@@ -1,5 +1,7 @@
 import { ConfigurationModule } from '@ghostfolio/api/services/configuration/configuration.module';
 import { ConfigurationService } from '@ghostfolio/api/services/configuration/configuration.service';
+import { Plan401kProxyModule } from '@ghostfolio/api/services/plan-401k-proxy/plan-401k-proxy.module';
+import { Plan401kProxyService } from '@ghostfolio/api/services/plan-401k-proxy/plan-401k-proxy.service';
 import { PropertyModule } from '@ghostfolio/api/services/property/property.module';
 import { PropertyService } from '@ghostfolio/api/services/property/property.service';
 import { DataGatheringQueueModule } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.module';
@@ -19,6 +21,7 @@ import { CronService } from './cron.service';
   imports: [
     ConfigurationModule,
     DataGatheringQueueModule,
+    Plan401kProxyModule,
     PropertyModule,
     StatisticsGatheringQueueModule,
     TwitterBotModule,
@@ -32,7 +35,8 @@ import { CronService } from './cron.service';
         PropertyService,
         StatisticsGatheringService,
         TwitterBotService,
-        UserService
+        UserService,
+        Plan401kProxyService
       ],
       provide: CronService,
       useFactory: (
@@ -41,7 +45,8 @@ import { CronService } from './cron.service';
         propertyService: PropertyService,
         statisticsGatheringService: StatisticsGatheringService,
         twitterBotService: TwitterBotService,
-        userService: UserService
+        userService: UserService,
+        plan401kProxyService: Plan401kProxyService
       ) => {
         if (!configurationService.get('ENABLE_FEATURE_CRON')) {
           Logger.log('Scheduled cron jobs are disabled', 'CronService');
@@ -55,7 +60,8 @@ import { CronService } from './cron.service';
           propertyService,
           statisticsGatheringService,
           twitterBotService,
-          userService
+          userService,
+          plan401kProxyService
         );
       }
     }

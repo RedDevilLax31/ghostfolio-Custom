@@ -19,7 +19,8 @@
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}/apps/api",
       "env": {
-        "GHOSTFOLIO_ENV_FILE": "${workspaceFolder}/.env"
+        "GHOSTFOLIO_ENV_FILE": "${workspaceFolder}/.env",
+        "HOST": "127.0.0.1"
       },
       "name": "Debug API",
       "outFiles": ["${workspaceFolder}/dist/apps/api/**/*.js"],

@@ -12,6 +12,9 @@ export interface HoldingsTableItem
     Partial<
       Pick<
         PortfolioPosition,
-        'netPerformanceWithCurrencyEffect' | 'quantity' | 'valueInBaseCurrency'
+        | 'netPerformanceWithCurrencyEffect'
+        | 'plan401kPriceStatus'
+        | 'quantity'
+        | 'valueInBaseCurrency'
       >
     > {}

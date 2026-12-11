@@ -70,6 +70,8 @@ export class ImportController {
       const options = {
         includeSkipped: !isDryRun,
         isDryRun,
+        isPlan401k: importData.isPlan401k,
+        isPlan401kNavOnly: importData.isPlan401kNavOnly,
         accountsWithBalancesDto: importData.accounts ?? [],
         activitiesDto: importData.activities,
         assetProfilesWithMarketDataDto: importData.assetProfiles ?? [],
@@ -100,7 +102,9 @@ export class ImportController {
           error: getReasonPhrase(StatusCodes.BAD_REQUEST),
           message: [
             this.getMessageOfError(error),
-            ...(importData.equityAwards?.length && !isDryRun
+            ...(!isDryRun &&
+            (importData.equityAwards?.length ||
+              importData.assetProfiles?.some(({ plan401k }) => !!plan401k))
               ? [
                   'The restore may be partial. Reimport the same backup to resume.'
                 ]

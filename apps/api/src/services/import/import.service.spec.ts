@@ -40,6 +40,7 @@ describe('ImportService', () => {
   let getCustomSymbolProfilesByNames: jest.Mock;
   let importService: ImportService;
   let updateManyMarketData: jest.Mock;
+  let getMarketDataItems: jest.Mock;
   let findAwards: jest.Mock;
   let restoreAwardPrices: jest.Mock;
   let saveAward: jest.Mock;
@@ -59,6 +60,7 @@ describe('ImportService', () => {
     getAccounts = jest.fn().mockResolvedValue([]);
     getCustomSymbolProfilesByNames = jest.fn().mockResolvedValue([]);
     updateManyMarketData = jest.fn();
+    getMarketDataItems = jest.fn().mockResolvedValue([]);
     findAwards = jest.fn().mockResolvedValue([]);
     restoreAwardPrices = jest.fn();
     saveAward = jest.fn().mockResolvedValue({});
@@ -89,6 +91,7 @@ describe('ImportService', () => {
       } as unknown as AccountService,
       {
         createActivity,
+        emitActivityCreated: jest.fn(),
         getActivities
       } as unknown as ActivitiesService,
       null,
@@ -105,7 +108,10 @@ describe('ImportService', () => {
       {
         toCurrencyAtDate: jest.fn().mockResolvedValue(0)
       } as unknown as ExchangeRateDataService,
-      { updateMany: updateManyMarketData } as unknown as MarketDataService,
+      {
+        updateMany: updateManyMarketData,
+        marketDataItems: getMarketDataItems
+      } as unknown as MarketDataService,
       { getPlatforms: jest.fn().mockResolvedValue([]) } as never,
       null,
       {
@@ -123,8 +129,35 @@ describe('ImportService', () => {
       } as unknown as EquityAwardsService,
       {
         equityAward: { findMany: findAwards },
-        equityAwardBackupPrice: { createMany: restoreAwardPrices }
-      } as unknown as PrismaService
+        equityAwardBackupPrice: { createMany: restoreAwardPrices },
+        plan401kNav: { findMany: jest.fn().mockResolvedValue([]) },
+        plan401kEstimate: { findMany: jest.fn().mockResolvedValue([]) },
+        $transaction: (run: (transaction: unknown) => unknown) =>
+          run({
+            symbolProfile: {
+              count: jest.fn().mockResolvedValue(0),
+              findFirst: jest.fn().mockResolvedValue({
+                id: 'profile-id',
+                name: '401(k) Test Plan: Fund'
+              })
+            },
+            order: { findMany: jest.fn().mockResolvedValue([]) },
+            marketData: { findMany: jest.fn().mockResolvedValue([]) },
+            plan401kFund: { upsert: jest.fn() },
+            plan401kNav: {
+              findMany: jest.fn().mockResolvedValue([]),
+              createMany: jest.fn()
+            },
+            plan401kEstimate: {
+              findMany: jest.fn().mockResolvedValue([]),
+              deleteMany: jest.fn()
+            }
+          })
+      } as unknown as PrismaService,
+      {
+        invalidateCache: jest.fn().mockResolvedValue(undefined),
+        refresh: jest.fn().mockResolvedValue(undefined)
+      } as never
     );
   });
 
@@ -166,6 +199,7 @@ describe('ImportService', () => {
         } as unknown as SymbolProfileService,
         null,
         null,
+        null,
         null
       );
 
@@ -181,6 +215,42 @@ describe('ImportService', () => {
   });
 
   describe('import', () => {
+    it('preserves a readable symbol for a new 401(k) fund', async () => {
+      const symbol = 'GF_401K_FUND_5b8ce02d-d913-4a2d-a012-a1b7ed468e24';
+      getAccounts.mockResolvedValue([{ id: 'account-a', name: 'A' }]);
+      mockCreatedAssetProfiles([{ dataSource: DataSource.MANUAL, symbol }]);
+
+      await importActivities({
+        activitiesDto: [
+          {
+            ...createActivityDto({
+              dataSource: DataSource.MANUAL,
+              date: '2024-01-01',
+              symbol,
+              type: 'BUY'
+            }),
+            accountId: 'account-a',
+            comment: '401(k) source: Roth 401(k)',
+            updateAccountBalance: false
+          }
+        ],
+        assetProfilesWithMarketDataDto: [
+          {
+            currency: 'USD',
+            dataSource: DataSource.MANUAL,
+            name: '401(k) Test Plan: Fund',
+            symbol
+          }
+        ],
+        isPlan401k: true
+      });
+
+      expect(addSymbolProfile).toHaveBeenCalledWith(
+        expect.objectContaining({ symbol }),
+        expect.anything()
+      );
+    });
+
     it('previews and restores awards once, including their dated entries', async () => {
       const award = {
         backupId: '4a42a6c4-3c3b-4aba-8bbb-96a483dce66c',
@@ -452,6 +522,122 @@ describe('ImportService', () => {
           withExcludedAccountsAndActivities: true
         })
       );
+    });
+
+    it('distinguishes identical 401(k) employee and company match activities on reimport', async () => {
+      getAccounts.mockResolvedValue([{ id: 'account-a', name: 'A' }]);
+      const base = {
+        ...createActivityDto({
+          dataSource: DataSource.YAHOO,
+          date: '2024-01-01T00:00:00.000Z',
+          symbol: 'AAPL',
+          type: 'BUY'
+        }),
+        accountId: 'account-a'
+      };
+      const employeeComment =
+        '401(k) source: Pre-tax Contributions; activity: Pre-tax Contributions; posting date: 2024-01-01';
+      const matchComment =
+        '401(k) source: Post-2003 Company Match (Restricted); activity: Post-2003 Company Match (Restricted); posting date: 2024-01-01';
+      getActivities.mockResolvedValue({
+        activities: [
+          {
+            ...base,
+            comment: employeeComment,
+            date: new Date(base.date),
+            assetProfile: {
+              currency: 'USD',
+              dataSource: DataSource.YAHOO,
+              symbol: 'AAPL'
+            }
+          }
+        ]
+      });
+
+      const activities = await importActivities({
+        activitiesDto: [
+          { ...base, comment: employeeComment },
+          { ...base, comment: matchComment }
+        ],
+        isDryRun: true
+      });
+      expect(
+        activities.find(({ importIndex }) => importIndex === 0)?.error
+      ).toEqual({
+        code: 'IS_DUPLICATE'
+      });
+      expect(
+        activities.find(({ importIndex }) => importIndex === 1)?.error
+      ).toBeUndefined();
+    });
+
+    it('rejects conflicting existing 401(k) NAVs without changing market data', async () => {
+      getCustomSymbolProfilesByNames.mockResolvedValue([
+        { name: 'Plan fund', symbol: CUSTOM_ASSET_PROFILE_SYMBOL }
+      ]);
+      getMarketDataItems.mockResolvedValue([
+        { date: new Date('2024-01-01T00:00:00Z'), marketPrice: 11 }
+      ]);
+      const symbol = 'fc2aa2a1-0c71-449f-93e6-a58c096bd3c5';
+      await expect(
+        importActivities({
+          activitiesDto: [
+            {
+              ...createActivityDto({
+                dataSource: DataSource.MANUAL,
+                date: '2024-01-01T00:00:00Z',
+                symbol,
+                type: 'BUY'
+              }),
+              comment: '401(k) source: Roth 401(k)'
+            }
+          ],
+          assetProfilesWithMarketDataDto: [
+            {
+              currency: 'USD',
+              dataSource: DataSource.MANUAL,
+              marketData: [{ date: '2024-01-01', marketPrice: 10 }],
+              name: 'Plan fund',
+              symbol
+            }
+          ],
+          isDryRun: true
+        })
+      ).rejects.toThrow('conflicts with an existing price');
+      expect(updateManyMarketData).not.toHaveBeenCalled();
+    });
+
+    it('does not update existing fund prices when an account fails validation', async () => {
+      getCustomSymbolProfilesByNames.mockResolvedValue([
+        { name: 'Plan fund', symbol: CUSTOM_ASSET_PROFILE_SYMBOL }
+      ]);
+      const symbol = 'fc2aa2a1-0c71-449f-93e6-a58c096bd3c5';
+      await expect(
+        importActivities({
+          activitiesDto: [
+            {
+              ...createActivityDto({
+                dataSource: DataSource.MANUAL,
+                date: '2024-01-01T00:00:00Z',
+                symbol,
+                type: 'BUY'
+              }),
+              accountId: 'not-owned',
+              comment: '401(k) source: Roth 401(k)'
+            }
+          ],
+          assetProfilesWithMarketDataDto: [
+            {
+              currency: 'USD',
+              dataSource: DataSource.MANUAL,
+              marketData: [{ date: '2024-01-01', marketPrice: 10 }],
+              name: 'Plan fund',
+              symbol
+            }
+          ]
+        })
+      ).rejects.toThrow('accountId');
+      expect(updateManyMarketData).not.toHaveBeenCalled();
     });
 
     it('keeps the first same-file activity and reports later duplicates on submission', async () => {
@@ -846,18 +1032,21 @@ describe('ImportService', () => {
     activitiesDto,
     assetProfilesWithMarketDataDto = [],
     includeSkipped,
-    isDryRun
+    isDryRun,
+    isPlan401k
   }: {
     activitiesDto: CreateOrderDto[];
     assetProfilesWithMarketDataDto?: CreateAssetProfileWithMarketDataDto[];
     includeSkipped?: boolean;
     isDryRun?: boolean;
+    isPlan401k?: boolean;
   }) {
     return importService.import({
       activitiesDto,
       assetProfilesWithMarketDataDto,
       includeSkipped,
       isDryRun,
+      isPlan401k,
       accountsWithBalancesDto: [],
       platformsDto: [],
       tagsDto: [],

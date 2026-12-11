@@ -15,6 +15,28 @@
         </mat-select>
       </mat-form-field>
     }
+    @if (hasPermissionToFilterByHolding && activityAssetOptions.length > 0) {
+      <mat-form-field
+        appearance="outline"
+        class="d-none d-lg-block gf-form-field-dense without-hint ms-lg-2"
+      >
+        <mat-label i18n>Holding</mat-label>
+        <mat-select [formControl]="holdingFilter">
+          <mat-option i18n [value]="null">All holdings</mat-option>
+          @for (activityAsset of activityAssetOptions; track activityAsset) {
+            <mat-option [value]="getAssetProfileIdentifier(activityAsset)">
+              {{ activityAsset.name || activityAsset.symbol }}
+              @if (
+                activityAsset.name &&
+                activityAsset.name !== activityAsset.symbol
+              ) {
+                ({{ activityAsset.symbol }})
+              }
+            </mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    }
     @if (hasPermissionToFilterDrafts) {
       <mat-checkbox class="ms-lg-2" i18n [formControl]="draftsFilter">
         Drafts only

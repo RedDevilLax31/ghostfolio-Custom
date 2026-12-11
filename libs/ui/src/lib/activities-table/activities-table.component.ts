@@ -1,8 +1,13 @@
 import { DEFAULT_PAGE_SIZE } from '@ghostfolio/common/config';
 import { ConfirmationDialogType } from '@ghostfolio/common/enums';
-import { getLocale, isDraftActivity } from '@ghostfolio/common/helper';
+import {
+  getAssetProfileIdentifier,
+  getLocale,
+  isDraftActivity
+} from '@ghostfolio/common/helper';
 import {
   Activity,
+  ActivityAssetOption,
   AssetProfileIdentifier
 } from '@ghostfolio/common/interfaces';
 import { internalRoutes } from '@ghostfolio/common/routes/routes';
@@ -111,6 +116,7 @@ export class GfActivitiesTableComponent<
   @Input() public hasPermissionToCreateActivity: boolean;
   @Input() public hasPermissionToDeleteActivity: boolean;
   @Input() public hasPermissionToExportActivities: boolean;
+  @Input() public hasPermissionToFilterByHolding = false;
   @Input() public hasPermissionToFilterDrafts = false;
   @Input() public hasPermissionToFilterByType?: boolean = false;
   @Input() public hasPermissionToImportActivities: boolean;
@@ -124,11 +130,15 @@ export class GfActivitiesTableComponent<
   @Input() public sortDirection: SortDirection;
   @Input() public sortDisabled = false;
   @Input() public totalItems?: number = Number.MAX_SAFE_INTEGER;
+  @Input() public activityAssetOptions: ActivityAssetOption[] = [];
 
   @Output() activitiesDeleted = new EventEmitter<void>();
   @Output() activityClicked = new EventEmitter<AssetProfileIdentifier>();
   @Output() activityDeleted = new EventEmitter<string>();
   @Output() draftsFilterChanged = new EventEmitter<boolean>();
+  @Output() holdingFilterChanged = new EventEmitter<
+    AssetProfileIdentifier | undefined
+  >();
   @Output() export = new EventEmitter<void>();
   @Output() exportDrafts = new EventEmitter<string[]>();
   @Output() import = new EventEmitter<void>();
@@ -147,6 +157,7 @@ export class GfActivitiesTableComponent<
   public isUUID = isUUID;
   public selectedRows = new SelectionModel<T>(true, []);
   public draftsFilter = new FormControl(false, { nonNullable: true });
+  public holdingFilter = new FormControl<string | null>(null);
   public typesFilter = new FormControl<string[]>([]);
 
   public readonly activityTypes = input<ActivityType[]>([]);
@@ -231,6 +242,7 @@ export class GfActivitiesTableComponent<
   protected readonly isLoading = computed(() => {
     return !this.dataSource();
   });
+  protected readonly getAssetProfileIdentifier = getAssetProfileIdentifier;
 
   private readonly notificationService = inject(NotificationService);
 
@@ -271,6 +283,25 @@ export class GfActivitiesTableComponent<
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((draftsOnly) => {
         this.draftsFilterChanged.emit(draftsOnly);
+      });
+
+    this.holdingFilter.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((holdingId) => {
+        const selectedHolding = this.activityAssetOptions.find(
+          (activityAsset) => {
+            return getAssetProfileIdentifier(activityAsset) === holdingId;
+          }
+        );
+
+        this.holdingFilterChanged.emit(
+          selectedHolding
+            ? {
+                dataSource: selectedHolding.dataSource,
+                symbol: selectedHolding.symbol
+              }
+            : undefined
+        );
       });
   }
 

@@ -1,6 +1,7 @@
 import { IcsService } from '@ghostfolio/client/services/ics/ics.service';
 import { ImpersonationStorageService } from '@ghostfolio/client/services/impersonation-storage.service';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
+import { DataSource } from '@ghostfolio/prisma/enums';
 import { DataService, PresentationModeService } from '@ghostfolio/ui/services';
 
 import { TestBed } from '@angular/core/testing';
@@ -18,7 +19,7 @@ jest.mock('@ghostfolio/client/services/user/user.service', () => ({
   UserService: class {}
 }));
 
-describe('GfActivitiesPageComponent draft filtering', () => {
+describe('GfActivitiesPageComponent activity filtering', () => {
   const fetchActivities = jest.fn();
   const fetchExport = jest.fn();
   const deleteActivities = jest.fn();
@@ -39,7 +40,14 @@ describe('GfActivitiesPageComponent draft filtering', () => {
         },
         {
           provide: UserService,
-          useValue: { get: () => of({}), getFilters: () => [] }
+          useValue: {
+            get: () => of({}),
+            getFilters: () => [
+              { id: 'account-id', type: 'ACCOUNT' as const },
+              { id: 'GLOBAL', type: 'DATA_SOURCE' as const },
+              { id: 'GLOBAL', type: 'SYMBOL' as const }
+            ]
+          }
         },
         { provide: IcsService, useValue: {} },
         { provide: ImpersonationStorageService, useValue: {} },
@@ -73,6 +81,43 @@ describe('GfActivitiesPageComponent draft filtering', () => {
     component['onDraftsFilterChanged'](false);
     expect(fetchActivities).toHaveBeenLastCalledWith(
       expect.objectContaining({ draftsOnly: false, skip: 0 })
+    );
+  });
+
+  it('applies the selected holding to the list, export, and bulk delete', () => {
+    component['pageIndex'] = 2;
+    component['onHoldingFilterChanged']({
+      dataSource: DataSource.YAHOO,
+      symbol: 'AAPL'
+    });
+    component['onExport']();
+    component['onDeleteActivities']();
+
+    const filters = [
+      { id: 'account-id', type: 'ACCOUNT' },
+      { id: DataSource.YAHOO, type: 'DATA_SOURCE' },
+      { id: 'AAPL', type: 'SYMBOL' }
+    ];
+    expect(component['pageIndex']).toBe(0);
+    expect(fetchActivities).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filters, skip: 0 })
+    );
+    expect(fetchExport).toHaveBeenCalledWith(
+      expect.objectContaining({ filters })
+    );
+    expect(deleteActivities).toHaveBeenCalledWith(
+      expect.objectContaining({ filters })
+    );
+
+    component['onHoldingFilterChanged']();
+    expect(fetchActivities).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        filters: [
+          { id: 'account-id', type: 'ACCOUNT' },
+          { id: 'GLOBAL', type: 'DATA_SOURCE' },
+          { id: 'GLOBAL', type: 'SYMBOL' }
+        ]
+      })
     );
   });
 

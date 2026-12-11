@@ -63,6 +63,50 @@ describe('ActivitiesService', () => {
     );
   });
 
+  describe('getActivityAssetOptions', () => {
+    it('returns distinct profiles used by the user activities', async () => {
+      const options = [
+        {
+          dataSource: DataSource.YAHOO,
+          name: 'Apple Inc.',
+          symbol: 'AAPL'
+        }
+      ];
+      const findMany = jest.fn().mockResolvedValue(options);
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { symbolProfile: { findMany } } as unknown as PrismaService,
+        null,
+        null
+      );
+
+      await expect(
+        service.getActivityAssetOptions({ userId: 'user-id' })
+      ).resolves.toEqual(options);
+      expect(findMany).toHaveBeenCalledWith({
+        orderBy: [{ name: 'asc' }, { symbol: 'asc' }],
+        select: {
+          dataSource: true,
+          name: true,
+          symbol: true
+        },
+        where: {
+          activities: {
+            some: { userId: 'user-id' }
+          }
+        }
+      });
+    });
+  });
+
   describe('createActivity', () => {
     it('creates a custom asset profile with a UUID if no asset profile exists for a symbol with the prefix', async () => {
       const assetProfile = await getCreatedAssetProfile({ symbol: 'GF_COPX' });

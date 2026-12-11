@@ -28,6 +28,7 @@ import {
   AccountBalancesResponse,
   AccountResponse,
   AccountsResponse,
+  ActivityAssetOption,
   ActivitiesResponse,
   ActivityResponse,
   AiActivitiesResponse,
@@ -272,6 +273,10 @@ export class DataService {
         return { activities, count };
       })
     );
+  }
+
+  public fetchActivityAssetOptions() {
+    return this.http.get<ActivityAssetOption[]>('/api/v1/activities/assets');
   }
 
   public fetchActivity(aActivityId: string) {

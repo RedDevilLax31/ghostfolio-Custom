@@ -4,6 +4,7 @@ import { UserService } from '@ghostfolio/client/services/user/user.service';
 import { DEFAULT_PAGE_SIZE } from '@ghostfolio/common/config';
 import { downloadAsFile } from '@ghostfolio/common/helper';
 import {
+  ActivityAssetOption,
   Activity,
   AssetProfileIdentifier,
   User
@@ -55,6 +56,7 @@ import {
 export class GfActivitiesPageComponent implements OnInit {
   protected dataSource: MatTableDataSource<Activity> | undefined;
   protected deviceType: string;
+  protected activityAssetOptions: ActivityAssetOption[] = [];
   protected hasImpersonationId: boolean;
   protected hasPermissionToCreateActivity: boolean;
   protected hasPermissionToDeleteActivity: boolean;
@@ -69,6 +71,7 @@ export class GfActivitiesPageComponent implements OnInit {
 
   private activityTypesFilter: string[] = [];
   private draftsOnly = false;
+  private selectedHolding?: AssetProfileIdentifier;
   private activitiesRequest?: Subscription;
 
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
@@ -109,6 +112,7 @@ export class GfActivitiesPageComponent implements OnInit {
           const previousDateRange = this.getDateRange();
 
           this.updateUser(state.user);
+          this.fetchActivityAssetOptions();
 
           if (previousDateRange !== this.getDateRange()) {
             this.pageIndex = 0;
@@ -144,7 +148,7 @@ export class GfActivitiesPageComponent implements OnInit {
           ? this.activityTypesFilter
           : undefined,
         draftsOnly: this.draftsOnly,
-        filters: this.userService.getFilters(),
+        filters: this.getActivityFilters(),
         range: this.getDateRange()
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -190,7 +194,7 @@ export class GfActivitiesPageComponent implements OnInit {
           ? this.activityTypesFilter
           : undefined,
         draftsOnly: this.draftsOnly,
-        filters: this.userService.getFilters(),
+        filters: this.getActivityFilters(),
         range: this.getDateRange()
       };
     }
@@ -342,6 +346,13 @@ export class GfActivitiesPageComponent implements OnInit {
     this.fetchActivities();
   }
 
+  protected onHoldingFilterChanged(holding?: AssetProfileIdentifier) {
+    this.selectedHolding = holding;
+    this.pageIndex = 0;
+
+    this.fetchActivities();
+  }
+
   private fetchActivities() {
     this.activitiesRequest?.unsubscribe();
     // Reset dataSource and totalItems to show loading state
@@ -354,7 +365,7 @@ export class GfActivitiesPageComponent implements OnInit {
           ? this.activityTypesFilter
           : undefined,
         draftsOnly: this.draftsOnly,
-        filters: this.userService.getFilters(),
+        filters: this.getActivityFilters(),
         range: this.getDateRange(),
         skip: this.pageIndex * this.pageSize,
         sortColumn: this.sortColumn,
@@ -379,6 +390,32 @@ export class GfActivitiesPageComponent implements OnInit {
 
         this.changeDetectorRef.markForCheck();
       });
+  }
+
+  private fetchActivityAssetOptions() {
+    this.dataService
+      .fetchActivityAssetOptions()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((activityAssetOptions) => {
+        this.activityAssetOptions = activityAssetOptions;
+        this.changeDetectorRef.markForCheck();
+      });
+  }
+
+  private getActivityFilters() {
+    const filters = this.userService.getFilters();
+
+    if (!this.selectedHolding) {
+      return filters;
+    }
+
+    return [
+      ...filters.filter(({ type }) => {
+        return type !== 'DATA_SOURCE' && type !== 'SYMBOL';
+      }),
+      { id: this.selectedHolding.dataSource, type: 'DATA_SOURCE' as const },
+      { id: this.selectedHolding.symbol, type: 'SYMBOL' as const }
+    ];
   }
 
   private getDateRange() {

@@ -20,6 +20,7 @@ import { CreateOrderDto, UpdateOrderDto } from '@ghostfolio/common/dtos';
 import { SubscriptionType } from '@ghostfolio/common/enums';
 import { getAssetProfileIdentifier } from '@ghostfolio/common/helper';
 import {
+  ActivityAssetOption,
   ActivitiesResponse,
   ActivityResponse,
   CreateActivityResponse,
@@ -58,6 +59,15 @@ export class ActivitiesController {
     private readonly dataGatheringService: DataGatheringService,
     private readonly symbolProfileService: SymbolProfileService
   ) {}
+
+  @Get('assets')
+  @RequiresScope(scopes.activityRead)
+  @UseInterceptors(TransformDataSourceInResponseInterceptor)
+  public getActivityAssetOptions(
+    @Impersonation() { userId }: ImpersonationContext
+  ): Promise<ActivityAssetOption[]> {
+    return this.activitiesService.getActivityAssetOptions({ userId });
+  }
 
   @Delete()
   @HasPermission(permissions.deleteActivity)

@@ -41,6 +41,7 @@ import {
 } from '@ghostfolio/common/helper';
 import {
   ActivitiesResponse,
+  ActivityAssetOption,
   Activity,
   AssetProfileIdentifier,
   EnhancedAssetProfile,
@@ -647,6 +648,26 @@ export class ActivitiesService {
         SymbolProfile: { dataSource, symbol },
         type: { in: types },
         unitPrice: { gt: 0 }
+      }
+    });
+  }
+
+  public getActivityAssetOptions({
+    userId
+  }: {
+    userId: string;
+  }): Promise<ActivityAssetOption[]> {
+    return this.prismaService.symbolProfile.findMany({
+      orderBy: [{ name: 'asc' }, { symbol: 'asc' }],
+      select: {
+        dataSource: true,
+        name: true,
+        symbol: true
+      },
+      where: {
+        activities: {
+          some: { userId }
+        }
       }
     });
   }

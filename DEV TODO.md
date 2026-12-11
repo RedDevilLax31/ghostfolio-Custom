@@ -12,7 +12,7 @@
 - [ ] add an import completed popup after bulk import is finished
 - [ ] add filters max, 5y, 3y, 1y, ytd, 1m, 1w, 1day to charts - Accounts, overview, holdings,
 - [ ] add a page for the days analysis
-- [ ] add Filter to activities for specific holding
+- [x] add Filter to activities for specific holding - Includes holdings with any activity, including sold holdings; the filter applies to the activity list, export, and bulk delete.
 
 ## Bugfixes
 

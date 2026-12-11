@@ -2,6 +2,7 @@ import type { AccessSettings } from './access-settings.interface';
 import type { Access } from './access.interface';
 import type { AccountBalance } from './account-balance.interface';
 import type { Activity, ActivityError } from './activities.interface';
+import type { ActivityAssetOption } from './activity-asset-option.interface';
 import type { AdminData } from './admin-data.interface';
 import type { AdminJobs } from './admin-jobs.interface';
 import type { AdminMarketDataDetails } from './admin-market-data-details.interface';
@@ -123,6 +124,7 @@ export {
   AccountResponse,
   AccountsResponse,
   ActivitiesResponse,
+  ActivityAssetOption,
   Activity,
   ActivityError,
   ActivityResponse,

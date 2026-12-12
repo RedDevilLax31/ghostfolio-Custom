@@ -24,3 +24,9 @@ npx nx affected:lint --fix
 npm run format:write
 
 npx nx affected:lint -- if top line doesnt work
+
+## Build production Image
+
+docker compose -f docker/docker-compose.build.yml build
+docker tag ghostfolio/ghostfolio:local ghostfolio-ghostfolio
+docker compose -f docker/docker-compose.yml up -d --no-deps --no-build ghostfolio

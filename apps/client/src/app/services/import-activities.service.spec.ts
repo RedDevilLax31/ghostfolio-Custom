@@ -368,7 +368,7 @@ describe('ImportActivitiesService', () => {
     });
   });
 
-  it('retains both original rows for a paired Vanguard reinvestment', async () => {
+  it('imports paired Vanguard reinvestments as dividend and buy activities', async () => {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       workbook,
@@ -378,6 +378,7 @@ describe('ImportActivitiesService', () => {
           'Transaction type': 'Dividend',
           Symbol: 'AAPL',
           Amount: 100,
+          'Commission & fees**': 0.1,
           Description: 'dividend'
         },
         {
@@ -386,19 +387,26 @@ describe('ImportActivitiesService', () => {
           Symbol: 'AAPL',
           Amount: 100,
           Quantity: 2,
+          'Commission & fees**': 0.25,
           Description: 'reinvestment'
         }
       ]),
       'Transactions'
     );
     const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-    jest.spyOn(service, 'importCsv').mockResolvedValue({
-      activities: [
-        { id: 'paired', importIndex: 0, error: { code: 'IS_DUPLICATE' } }
-      ] as Activity[],
-      assetProfiles: [],
-      sourceRows: []
-    });
+    const importJson = jest
+      .spyOn(service, 'importJson')
+      .mockImplementation(async ({ activities }) => ({
+        activities: [
+          {
+            ...activities[1],
+            id: 'buy',
+            importIndex: 1,
+            error: { code: 'IS_DUPLICATE' }
+          },
+          { ...activities[0], id: 'dividend', importIndex: 0 }
+        ] as Activity[]
+      }));
 
     const result = await service.importXlsx({
       currency: 'USD',
@@ -409,9 +417,78 @@ describe('ImportActivitiesService', () => {
       userAccounts: []
     });
 
-    expect(result.sourceRows[0]).toMatchObject({ Description: 'dividend' });
-    expect(result.relatedSourceRows[0]).toEqual([
-      expect.objectContaining({ Description: 'reinvestment' })
+    const importedActivities = importJson.mock.calls[0][0].activities;
+    expect(importedActivities).toHaveLength(2);
+    expect(importedActivities[0]).toMatchObject({
+      type: 'DIVIDEND',
+      quantity: 1,
+      unitPrice: 100,
+      fee: 0.1
+    });
+    expect(importedActivities[1]).toMatchObject({
+      type: 'BUY',
+      quantity: 2,
+      unitPrice: 50,
+      fee: 0.25
+    });
+    expect(result.activities.map(({ importIndex }) => importIndex)).toEqual([
+      1, 0
+    ]);
+    expect(result.sourceRows[result.activities[0].importIndex!]).toMatchObject({
+      Description: 'reinvestment'
+    });
+    expect(result.sourceRows[result.activities[1].importIndex!]).toMatchObject({
+      Description: 'dividend'
+    });
+  });
+
+  it('leaves unmatched Vanguard dividend and reinvestment rows separate', async () => {
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet([
+        {
+          'Trade date': '01/02/2024',
+          'Transaction type': 'Dividend',
+          Symbol: 'AAPL',
+          Amount: 100,
+          Quantity: 1
+        },
+        {
+          'Trade date': '01/03/2024',
+          'Transaction type': 'Reinvestment',
+          Symbol: 'AAPL',
+          Amount: 50,
+          Quantity: 1
+        }
+      ]),
+      'Transactions'
+    );
+    const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+    const importJson = jest
+      .spyOn(service, 'importJson')
+      .mockImplementation(async ({ activities }) => ({
+        activities: activities.map((activity, index) => ({
+          ...activity,
+          id: `${index}`,
+          importIndex: index
+        })) as Activity[]
+      }));
+
+    const result = await service.importXlsx({
+      currency: 'USD',
+      file: { arrayBuffer: async () => buffer } as File,
+      isDryRun: true,
+      platformName: 'Vanguard',
+      selectedAccountId: 'account',
+      userAccounts: []
+    });
+
+    expect(result.skippedRowsData).toEqual([]);
+    expect(result.sourceRows).toHaveLength(2);
+    expect(importJson.mock.calls[0][0].activities).toMatchObject([
+      { type: 'DIVIDEND', quantity: 1, unitPrice: 100 },
+      { type: 'BUY', quantity: 1, unitPrice: 50 }
     ]);
   });
 

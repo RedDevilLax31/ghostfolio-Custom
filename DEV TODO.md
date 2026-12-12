@@ -10,9 +10,9 @@
 - [ ] Add a last refresh date to the individual holdings in the gather market data tab on the admin page
 - [ ] loading symbols or spinning to make it look responsive and not stuck during bulk import process
 - [ ] add an import completed popup after bulk import is finished
-- [ ] add filters max, 5y, 3y, 1y, ytd, 1m, 1w, 1day to charts - Accounts, overview, holdings,
 - [ ] add a page for the days analysis
 - [x] add Filter to activities for specific holding - Includes holdings with any activity, including sold holdings; the filter applies to the activity list, export, and bulk delete.
+- [ ] add a last update date that stores the max transaction of that account
 
 ## Bugfixes
 
@@ -36,6 +36,7 @@
 - [x] Correct Fidelity import process - Fidelity brokerage CSVs are imported locally in USD for Fidelity accounts. Unsupported transactions and cash reinvestments are available in the skipped-rows download; cash balances are not updated. - Vested RSU acquisitions are imported as drafts tagged `Vested RSUs`. Enter the vest-date cost basis from the vesting records and remove `DRAFT` after correcting the activity. Drafts are excluded from portfolio calculations until corrected.
 - [x] Correct 401k import process (needs to split roth and trad transactions)
 - [x] Prevent duplicate records from loading - Duplicate imports are checked by account, timestamp, type, asset, quantity, price, currency, and fees. Skipped rows can be downloaded from the import preview. - Simultaneous imports are not serialized and may still race; matching transactions can represent legitimate separate trades.
+- [x] fix the dividend reinvestment logic for vanguard - Matched two-row dividend/reinvestment imports create both DIVIDEND and BUY activities. For older imports, change the combined dividend to quantity 1 and the full payout value, then add a BUY using the previous quantity and per-share price.
 - [ ] Does this handle stock splits? - vanguard - should this be manual as its really an exception process?
 - [ ] Does this handle company merges? - vanguard - should this be manual as its really an exception process?
 

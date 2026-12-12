@@ -240,10 +240,6 @@ export class ImportActivitiesService {
       Record<string, unknown>,
       Record<string, unknown>
     >();
-    const pairedRows = new Map<
-      Record<string, unknown>,
-      Record<string, unknown>
-    >();
     const relatedSourceRows: Record<number, Record<string, unknown>[]> = {};
     const pairedReinvestmentIndexes = new Set<number>();
     const preparedRows =
@@ -295,14 +291,20 @@ export class ImportActivitiesService {
               if (quantity && dividendAmount !== undefined) {
                 pairedReinvestmentIndexes.add(reinvestmentIndex);
 
-                const preparedRow = {
+                const preparedDividendRow = {
                   ...row,
+                  Price: dividendAmount,
+                  Quantity: 1
+                };
+                const preparedBuyRow = {
+                  ...reinvestment,
+                  'Transaction type': 'Buy',
                   Price: dividendAmount / quantity,
                   Quantity: quantity
                 };
-                originalRows.set(preparedRow, row);
-                pairedRows.set(preparedRow, reinvestment);
-                return [preparedRow];
+                originalRows.set(preparedDividendRow, row);
+                originalRows.set(preparedBuyRow, reinvestment);
+                return [preparedDividendRow, preparedBuyRow];
               }
             }
 
@@ -364,10 +366,6 @@ export class ImportActivitiesService {
       }
 
       sourceRows.push(originalRows.get(row) ?? row);
-      const pairedRow = pairedRows.get(row);
-      if (pairedRow) {
-        relatedSourceRows[sourceRows.length - 1] = [pairedRow];
-      }
       return [
         {
           Currency: currency,

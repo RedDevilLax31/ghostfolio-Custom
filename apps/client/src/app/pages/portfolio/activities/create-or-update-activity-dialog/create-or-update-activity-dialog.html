@@ -10,6 +10,29 @@
     <h1 i18n mat-dialog-title>Update activity</h1>
   }
   <div class="flex-grow-1 py-3" mat-dialog-content>
+    @if (data.reinvestment) {
+      <p i18n>The account cash balance will not be updated.</p>
+      @if (data.reinvestment.priceDate) {
+        <p i18n>
+          Quantity and price are estimates based on historical market data.
+          Please review them before saving.
+        </p>
+      } @else {
+        <p i18n>No historical price is available. Enter quantity and price.</p>
+      }
+      @if (reinvestmentAlreadyLinked) {
+        <p class="text-warning" i18n>
+          A linked reinvestment buy already exists. An additional buy will not
+          be linked to this dividend.
+        </p>
+        <mat-checkbox formControlName="allowUnlinked" i18n>
+          Create an additional unlinked buy
+        </mat-checkbox>
+      }
+      @if (reinvestmentError) {
+        <p class="text-danger" role="alert">{{ reinvestmentError }}</p>
+      }
+    }
     <div class="mb-3">
       <mat-form-field appearance="outline" class="w-100">
         <mat-label i18n>Type</mat-label>
@@ -86,7 +109,7 @@
         [label]="labelAccount"
       />
     </div>
-    <div class="mb-3" [class.d-none]="mode === 'update'">
+    <div class="mb-3" [class.d-none]="mode === 'update' || data.reinvestment">
       <mat-checkbox color="primary" formControlName="updateAccountBalance" i18n
         >Update Cash Balance</mat-checkbox
       >
@@ -303,6 +326,7 @@
         formControlName="tags"
         [hasPermissionToCreateTag]="hasPermissionToCreateOwnTag"
         [tagsAvailable]="tagsAvailable"
+        [tagsReadOnly]="reinvestmentTags"
       />
     </div>
   </div>
@@ -318,7 +342,12 @@
       [value]="total"
     />
     <div>
-      <button mat-button type="button" (click)="onCancel()">
+      <button
+        mat-button
+        type="button"
+        [disabled]="isSubmitting"
+        (click)="onCancel()"
+      >
         @if (activityForm.dirty) {
           <ng-container i18n>Cancel</ng-container>
         } @else {
@@ -329,7 +358,10 @@
         color="primary"
         mat-flat-button
         type="submit"
-        [disabled]="!(activityForm.dirty && activityForm.valid)"
+        [disabled]="
+          isSubmitting ||
+          !((activityForm.dirty || data.reinvestment) && activityForm.valid)
+        "
       >
         <ng-container i18n>Save</ng-container>
       </button>

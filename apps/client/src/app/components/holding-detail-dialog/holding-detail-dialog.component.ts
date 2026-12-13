@@ -1,3 +1,7 @@
+import {
+  GfStockSplitDialogComponent,
+  StockSplitDialogParams
+} from '@ghostfolio/client/components/stock-split-dialog/stock-split-dialog.component';
 import { ImpersonationStorageService } from '@ghostfolio/client/services/impersonation-storage.service';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
 import {
@@ -61,6 +65,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatChipsModule } from '@angular/material/chips';
 import {
   MAT_DIALOG_DATA,
+  MatDialog,
   MatDialogModule,
   MatDialogRef
 } from '@angular/material/dialog';
@@ -85,6 +90,7 @@ import {
   arrowDownCircleOutline,
   createOutline,
   flagOutline,
+  gitBranchOutline,
   readerOutline,
   serverOutline,
   swapVerticalOutline,
@@ -216,6 +222,7 @@ export class GfHoldingDetailDialogComponent implements OnInit {
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
   private readonly dataService = inject(DataService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly matDialog = inject(MatDialog);
   private readonly formBuilder = inject(FormBuilder);
   private readonly impersonationStorageService = inject(
     ImpersonationStorageService
@@ -240,6 +247,7 @@ export class GfHoldingDetailDialogComponent implements OnInit {
       arrowDownCircleOutline,
       createOutline,
       flagOutline,
+      gitBranchOutline,
       readerOutline,
       serverOutline,
       swapVerticalOutline,
@@ -650,6 +658,34 @@ export class GfHoldingDetailDialogComponent implements OnInit {
 
   protected onClose() {
     this.dialogRef.close();
+  }
+
+  protected onStockSplit() {
+    if (!this.presentationMode.allowMonetaryEditing()) {
+      return;
+    }
+
+    const dialogRef = this.matDialog.open<
+      GfStockSplitDialogComponent,
+      StockSplitDialogParams,
+      number
+    >(GfStockSplitDialogComponent, {
+      data: {
+        dataSource: this.assetProfile?.dataSource ?? this.data.dataSource,
+        symbol: this.assetProfile?.symbol ?? this.data.symbol
+      },
+      width: this.data.deviceType === 'mobile' ? '100vw' : '30rem'
+    });
+
+    dialogRef
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((count) => {
+        if (count !== undefined) {
+          this.userService.get(true).subscribe();
+          this.dialogRef.close();
+        }
+      });
   }
 
   protected onCloseHolding() {

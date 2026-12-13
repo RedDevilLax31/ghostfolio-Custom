@@ -17,7 +17,8 @@ import {
   GATHER_ASSET_PROFILE_PROCESS_JOB_NAME,
   INVESTMENT_ACTIVITY_TYPES,
   NON_INVESTMENT_ACTIVITY_TYPES,
-  TAG_ID_DRAFT
+  TAG_ID_DRAFT,
+  TAG_ID_DIVIDEND_REINVESTMENT
 } from '@ghostfolio/common/config';
 import { parseDate } from '@ghostfolio/common/helper';
 import { Activity, Filter } from '@ghostfolio/common/interfaces';
@@ -569,6 +570,67 @@ describe('ActivitiesService', () => {
       expect(activities[0].assetProfile).toBe(assetProfile);
     });
 
+    it('marks only dividends with an explicit reinvestment link', async () => {
+      const profile = {
+        currency: 'USD',
+        dataSource: DataSource.YAHOO,
+        symbol: 'AAPL'
+      };
+      const orders = ['linked', 'unlinked', 'buy'].map((id) => ({
+        ...activityDummyData,
+        account: null,
+        currency: 'USD',
+        date: parseDate('2021-01-01'),
+        fee: 0,
+        id,
+        quantity: 1,
+        SymbolProfile: profile,
+        tags: [],
+        type: id === 'buy' ? 'BUY' : 'DIVIDEND',
+        unitPrice: 1
+      }));
+      const findLinks = jest
+        .fn()
+        .mockResolvedValue([{ dividendActivityId: 'linked' }]);
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          toCurrencyAtDate: jest.fn().mockResolvedValue(0)
+        } as unknown as ExchangeRateDataService,
+        null,
+        {
+          dividendReinvestmentLink: { findMany: findLinks },
+          order: {
+            findMany: jest.fn().mockResolvedValue(orders),
+            count: jest.fn().mockResolvedValue(3)
+          }
+        } as unknown as PrismaService,
+        {
+          getSymbolProfiles: jest.fn().mockResolvedValue([profile])
+        } as unknown as SymbolProfileService,
+        null
+      );
+
+      const { activities } = await service.getActivities({
+        userCurrency: 'USD',
+        userId: 'user-id'
+      });
+
+      expect(findLinks).toHaveBeenCalledWith({
+        select: { dividendActivityId: true },
+        where: { dividendActivityId: { in: ['linked', 'unlinked'] } }
+      });
+      expect(
+        activities.map(({ hasDividendReinvestment }) => hasDividendReinvestment)
+      ).toEqual([true, false, false]);
+    });
+
     it('excludes the activities of the start date of a date range', async () => {
       jest.useFakeTimers().setSystemTime(parseDate('2024-06-15').getTime());
 
@@ -622,6 +684,684 @@ describe('ActivitiesService', () => {
 
       return findMany.mock.calls[0][0].where.AND;
     }
+  });
+
+  describe('applyStockSplit', () => {
+    it('adjusts BUY and SELL activities before the split date and adds a note', async () => {
+      const findMany = jest.fn().mockResolvedValue([
+        { comment: null, id: 'a', quantity: 10, unitPrice: 100 },
+        { comment: 'first', id: 'b', quantity: 5, unitPrice: 80 }
+      ]);
+      const update = jest.fn((args) => args);
+      const $transaction = jest.fn().mockResolvedValue([]);
+      const emit = jest.fn();
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { emit } as unknown as EventEmitter2,
+        null,
+        null,
+        {
+          $transaction,
+          order: { findMany, update }
+        } as unknown as PrismaService,
+        null,
+        null
+      );
+
+      const result = await service.applyStockSplit({
+        dataSource: 'YAHOO',
+        date: new Date('2026-06-01T00:00:00.000Z'),
+        denominator: 1,
+        numerator: 4,
+        symbol: 'AAPL',
+        userId: 'user-id'
+      });
+
+      expect(findMany.mock.calls[0][0].where).toMatchObject({
+        SymbolProfile: { dataSource: 'YAHOO', symbol: 'AAPL' },
+        type: { in: ['BUY', 'SELL'] },
+        userId: 'user-id'
+      });
+      expect(update).toHaveBeenCalledTimes(2);
+      expect(update.mock.calls[0][0]).toEqual({
+        data: {
+          comment: '4-for-1 stock split on 2026-06-01 (qty x4, price /4)',
+          quantity: 40,
+          unitPrice: 25
+        },
+        where: { id: 'a' }
+      });
+      expect(update.mock.calls[1][0].data.comment).toBe(
+        'first\n4-for-1 stock split on 2026-06-01 (qty x4, price /4)'
+      );
+      expect(emit).toHaveBeenCalled();
+      expect(result).toEqual({ count: 2 });
+    });
+
+    it('does nothing when no activity precedes the split date', async () => {
+      const $transaction = jest.fn();
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          $transaction,
+          order: { findMany: jest.fn().mockResolvedValue([]) }
+        } as unknown as PrismaService,
+        null,
+        null
+      );
+
+      await expect(
+        service.applyStockSplit({
+          dataSource: 'YAHOO',
+          date: new Date('2026-06-01'),
+          denominator: 1,
+          numerator: 2,
+          symbol: 'AAPL',
+          userId: 'user-id'
+        })
+      ).resolves.toEqual({ count: 0 });
+      expect($transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reviewDividendReinvestments', () => {
+    const dividend = {
+      account: { name: 'Brokerage' },
+      accountId: 'account-id',
+      currency: null,
+      date: new Date('2024-01-02T02:00:00.000Z'),
+      fee: 0,
+      id: 'dividend-id',
+      quantity: 1,
+      SymbolProfile: {
+        currency: 'USD',
+        dataSource: DataSource.YAHOO,
+        name: 'Apple Inc.',
+        symbol: 'AAPL'
+      },
+      symbolProfileId: 'asset-profile-id',
+      unitPrice: 100,
+      userId: 'user-id'
+    };
+
+    const buy = ({
+      id = 'buy-id',
+      date = new Date('2024-01-02T23:59:00.000Z'),
+      quantity = 2,
+      unitPrice = 49.9,
+      fee = 0.2
+    } = {}) => ({
+      account: { name: 'Brokerage' },
+      accountId: 'account-id',
+      currency: null,
+      date,
+      fee,
+      id,
+      quantity,
+      SymbolProfile: {
+        currency: 'USD',
+        dataSource: DataSource.YAHOO,
+        symbol: 'AAPL'
+      },
+      symbolProfileId: 'asset-profile-id',
+      type: 'BUY' as const,
+      unitPrice,
+      userId: 'user-id'
+    });
+
+    it('links and tags the unique buy by UTC date and payout, independent of filters', async () => {
+      const matchedBuy = buy();
+      const linkCreate = jest.fn();
+      const update = jest.fn();
+      const linkFindMany = jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            buyActivityId: matchedBuy.id,
+            buyActivity: matchedBuy,
+            dividendActivityId: dividend.id
+          }
+        ]);
+      const orderFindMany = jest
+        .fn()
+        .mockResolvedValueOnce([dividend])
+        .mockResolvedValueOnce([matchedBuy]);
+      const prisma = {
+        $transaction: jest.fn((callback) =>
+          callback({
+            dividendReinvestmentLink: { create: linkCreate },
+            order: { update }
+          })
+        ),
+        dividendReinvestmentLink: { findMany: linkFindMany },
+        marketData: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        order: { findMany: orderFindMany }
+      };
+      const emit = jest.fn();
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { emit } as unknown as EventEmitter2,
+        null,
+        null,
+        prisma as unknown as PrismaService,
+        null,
+        null
+      );
+
+      const result = await service.reviewDividendReinvestments({
+        filters: [{ id: 'some-other-account', type: 'ACCOUNT' }],
+        userId: 'user-id'
+      });
+
+      expect(result.activities[0]).toMatchObject({
+        id: dividend.id,
+        matchingBuys: [{ id: matchedBuy.id }],
+        payout: 100,
+        status: 'LINKED'
+      });
+      expect(orderFindMany.mock.calls[1][0].where).toMatchObject({
+        type: 'BUY',
+        userId: 'user-id'
+      });
+      expect(linkCreate).toHaveBeenCalledWith({
+        data: {
+          buyActivityId: matchedBuy.id,
+          dividendActivityId: dividend.id
+        }
+      });
+      expect(update).toHaveBeenCalledWith({
+        data: {
+          tags: { connect: { id: TAG_ID_DIVIDEND_REINVESTMENT } }
+        },
+        where: { id: matchedBuy.id }
+      });
+      expect(emit).toHaveBeenCalled();
+    });
+
+    it('leaves multiple matching buys untagged for manual review', async () => {
+      const buys = [buy(), buy({ id: 'other-buy-id', unitPrice: 49.905 })];
+      const linkCreate = jest.fn();
+      const update = jest.fn();
+      const prisma = {
+        $transaction: jest.fn(),
+        dividendReinvestmentLink: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        marketData: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        order: {
+          findMany: jest
+            .fn()
+            .mockResolvedValueOnce([dividend])
+            .mockResolvedValueOnce(buys)
+        }
+      };
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { emit: jest.fn() } as unknown as EventEmitter2,
+        null,
+        null,
+        prisma as unknown as PrismaService,
+        null,
+        null
+      );
+
+      const result = await service.reviewDividendReinvestments({
+        userId: 'user-id'
+      });
+
+      expect(result.activities[0]).toMatchObject({
+        matchingBuys: expect.arrayContaining([
+          expect.objectContaining({ id: 'buy-id' }),
+          expect.objectContaining({ id: 'other-buy-id' })
+        ]),
+        status: 'AMBIGUOUS'
+      });
+      expect(linkCreate).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('uses the latest available price on the dividend date for an estimate', async () => {
+      const marketDataFindMany = jest.fn().mockResolvedValue([
+        {
+          dataSource: DataSource.YAHOO,
+          date: new Date('2024-01-02T00:00:00.000Z'),
+          marketPrice: 20,
+          symbol: 'AAPL'
+        }
+      ]);
+      const prisma = {
+        $transaction: jest.fn(),
+        dividendReinvestmentLink: {
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        marketData: { findMany: marketDataFindMany },
+        order: {
+          findMany: jest
+            .fn()
+            .mockResolvedValueOnce([dividend])
+            .mockResolvedValueOnce([])
+        }
+      };
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { emit: jest.fn() } as unknown as EventEmitter2,
+        null,
+        null,
+        prisma as unknown as PrismaService,
+        null,
+        null
+      );
+
+      const result = await service.reviewDividendReinvestments({
+        userId: 'user-id'
+      });
+
+      expect(result.activities[0]).toMatchObject({
+        payout: 100,
+        priceDate: '2024-01-02T00:00:00.000Z',
+        priceEstimate: 20,
+        quantityEstimate: 5,
+        status: 'ELIGIBLE'
+      });
+      expect(marketDataFindMany.mock.calls[0][0].where.OR[0]).toMatchObject({
+        date: {
+          gte: new Date('2023-12-26T00:00:00.000Z'),
+          lte: new Date('2024-01-02T23:59:59.999Z')
+        },
+        symbol: 'AAPL'
+      });
+    });
+  });
+
+  describe('createDividendReinvestmentActivity', () => {
+    const dividend = {
+      accountId: 'account-id',
+      currency: null,
+      date: new Date('2024-01-02T00:00:00.000Z'),
+      dividendReinvestmentDividend: null,
+      id: 'dividend-id',
+      quantity: 1,
+      SymbolProfile: {
+        currency: 'USD',
+        dataSource: DataSource.YAHOO,
+        symbol: 'AAPL'
+      },
+      symbolProfileId: 'asset-id',
+      unitPrice: 100
+    };
+    const buy = {
+      ...dividend,
+      fee: 0,
+      id: 'buy-id',
+      quantity: 2,
+      unitPrice: 50,
+      userId: 'user-id'
+    };
+
+    function setup(linked = false) {
+      const createLink = jest.fn();
+      const findFirst = jest.fn().mockResolvedValue({
+        ...dividend,
+        dividendReinvestmentDividend: linked
+          ? { buyActivityId: 'existing' }
+          : null
+      });
+      const transaction = {
+        dividendReinvestmentLink: { create: createLink },
+        order: { findFirst }
+      };
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { emit: jest.fn() } as unknown as EventEmitter2,
+        null,
+        null,
+        {
+          $transaction: (callback) => callback(transaction)
+        } as unknown as PrismaService,
+        null,
+        null
+      );
+      const create = jest
+        .spyOn(service, 'createActivity')
+        .mockResolvedValue(
+          buy as unknown as Awaited<
+            ReturnType<ActivitiesService['createActivity']>
+          >
+        );
+      const emit = jest
+        .spyOn(service, 'emitActivityCreated')
+        .mockImplementation();
+      const data = {
+        accountId: 'account-id',
+        currency: 'USD',
+        date: new Date('2024-01-02T00:00:00.000Z'),
+        fee: 0,
+        quantity: 2,
+        SymbolProfile: {
+          connectOrCreate: {
+            where: {
+              dataSource_symbol: {
+                dataSource: DataSource.YAHOO,
+                symbol: 'AAPL'
+              }
+            }
+          }
+        },
+        type: ActivityType.BUY,
+        unitPrice: 50,
+        userId: 'user-id'
+      } as Parameters<ActivitiesService['createActivity']>[0];
+      return { create, createLink, data, emit, findFirst, service };
+    }
+
+    it('tags and links a matching buy in the transaction', async () => {
+      const { create, createLink, data, emit, findFirst, service } = setup();
+      await service.createDividendReinvestmentActivity({
+        allowUnlinked: false,
+        data,
+        dividendId: 'dividend-id'
+      });
+
+      expect(findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: 'dividend-id',
+            type: ActivityType.DIVIDEND,
+            userId: 'user-id'
+          }
+        })
+      );
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tags: [{ id: TAG_ID_DIVIDEND_REINVESTMENT }]
+        }),
+        expect.objectContaining({
+          deferEvents: true,
+          transaction: expect.anything()
+        })
+      );
+      expect(createLink).toHaveBeenCalledWith({
+        data: { buyActivityId: 'buy-id', dividendActivityId: 'dividend-id' }
+      });
+      expect(emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('requires explicit confirmation before creating an additional unlinked buy', async () => {
+      const { create, createLink, data, service } = setup(true);
+      await expect(
+        service.createDividendReinvestmentActivity({
+          allowUnlinked: false,
+          data,
+          dividendId: 'dividend-id'
+        })
+      ).rejects.toMatchObject({
+        response: { code: 'REINVESTMENT_ALREADY_LINKED' }
+      });
+      expect(create).not.toHaveBeenCalled();
+
+      await service.createDividendReinvestmentActivity({
+        allowUnlinked: true,
+        data,
+        dividendId: 'dividend-id'
+      });
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(createLink).not.toHaveBeenCalled();
+    });
+
+    it('rejects a buy whose total does not match the dividend', async () => {
+      const { create, createLink, data, emit, service } = setup();
+      create.mockResolvedValue({
+        ...buy,
+        unitPrice: 49
+      } as unknown as Awaited<ReturnType<ActivitiesService['createActivity']>>);
+      await expect(
+        service.createDividendReinvestmentActivity({
+          allowUnlinked: false,
+          data,
+          dividendId: 'dividend-id'
+        })
+      ).rejects.toThrow('The buy must match the dividend');
+      expect(createLink).not.toHaveBeenCalled();
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('reports a competing link instead of emitting a created activity', async () => {
+      const { createLink, data, emit, service } = setup();
+      createLink.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Duplicate link', {
+          clientVersion: 'test',
+          code: 'P2002'
+        })
+      );
+      await expect(
+        service.createDividendReinvestmentActivity({
+          allowUnlinked: false,
+          data,
+          dividendId: 'dividend-id'
+        })
+      ).rejects.toMatchObject({
+        response: { code: 'REINVESTMENT_ALREADY_LINKED' }
+      });
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('rejects a changed asset before creating a buy', async () => {
+      const { create, data, service } = setup();
+      data.SymbolProfile.connectOrCreate.where.dataSource_symbol.symbol =
+        'MSFT';
+      await expect(
+        service.createDividendReinvestmentActivity({
+          allowUnlinked: false,
+          data,
+          dividendId: 'dividend-id'
+        })
+      ).rejects.toThrow('The buy must match the dividend');
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getDividendReinvestmentEstimate', () => {
+    it('uses the dividend owner and returns the historical price estimate without linking', async () => {
+      const findFirst = jest.fn().mockResolvedValue({
+        currency: null,
+        date: new Date('2024-01-02T00:00:00.000Z'),
+        dividendReinvestmentDividend: { buyActivityId: 'buy-id' },
+        quantity: 2,
+        SymbolProfile: {
+          currency: 'USD',
+          dataSource: DataSource.YAHOO,
+          symbol: 'AAPL'
+        },
+        unitPrice: 50
+      });
+      const marketData = jest.fn().mockResolvedValue({
+        date: new Date('2024-01-01T00:00:00.000Z'),
+        marketPrice: 40
+      });
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          marketData: { findFirst: marketData },
+          order: { findFirst }
+        } as unknown as PrismaService,
+        null,
+        null
+      );
+      await expect(
+        service.getDividendReinvestmentEstimate({
+          dividendId: 'dividend-id',
+          userId: 'user-id'
+        })
+      ).resolves.toEqual({
+        hasDividendReinvestment: true,
+        priceDate: '2024-01-01T00:00:00.000Z',
+        quantity: 2.5,
+        unitPrice: 40
+      });
+      expect(findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: 'dividend-id',
+            type: ActivityType.DIVIDEND,
+            userId: 'user-id'
+          }
+        })
+      );
+    });
+  });
+
+  describe('createDividendReinvestments', () => {
+    it('creates zero-value drafts with persistent links and makes retries idempotent', async () => {
+      const dividend = {
+        account: { name: 'Brokerage' },
+        accountId: 'account-id',
+        currency: null,
+        date: new Date('2024-01-02T02:00:00.000Z'),
+        id: 'dividend-id',
+        quantity: 1,
+        SymbolProfile: {
+          currency: 'USD',
+          dataSource: DataSource.YAHOO,
+          name: 'Apple Inc.',
+          symbol: 'AAPL'
+        },
+        symbolProfileId: 'asset-profile-id',
+        unitPrice: 100,
+        userId: 'user-id'
+      };
+      const createLink = jest.fn();
+      const createActivity = jest.fn().mockResolvedValue({
+        id: 'draft-buy-id',
+        SymbolProfile: {
+          currency: 'USD',
+          dataSource: DataSource.YAHOO,
+          symbol: 'AAPL'
+        },
+        userId: 'user-id'
+      });
+      const linkFindUnique = jest
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          buyActivityId: 'draft-buy-id',
+          dividendActivityId: dividend.id
+        });
+      const prisma = {
+        $transaction: jest.fn((callback) =>
+          callback({
+            dividendReinvestmentLink: { create: createLink }
+          })
+        ),
+        dividendReinvestmentLink: { findUnique: linkFindUnique },
+        marketData: { findFirst: jest.fn().mockResolvedValue(null) },
+        order: {
+          findMany: jest
+            .fn()
+            .mockImplementation(({ where }) =>
+              where.type === 'DIVIDEND' ? [dividend] : []
+            )
+        }
+      };
+      const emit = jest.fn();
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { emit } as unknown as EventEmitter2,
+        null,
+        null,
+        prisma as unknown as PrismaService,
+        null,
+        null
+      );
+      jest
+        .spyOn(service, 'createActivity')
+        .mockImplementation(createActivity as never);
+
+      await expect(
+        service.createDividendReinvestments({
+          dividendIds: [dividend.id],
+          userId: 'user-id'
+        })
+      ).resolves.toEqual({ created: 1, linked: 0 });
+      await expect(
+        service.createDividendReinvestments({
+          dividendIds: [dividend.id],
+          userId: 'user-id'
+        })
+      ).resolves.toEqual({ created: 0, linked: 0 });
+
+      expect(createActivity).toHaveBeenCalledTimes(1);
+      expect(createActivity.mock.calls[0][0]).toMatchObject({
+        comment: expect.stringContaining(
+          'Please correct quantity and price manually'
+        ),
+        quantity: 0,
+        tags: [{ id: TAG_ID_DRAFT }, { id: TAG_ID_DIVIDEND_REINVESTMENT }],
+        type: 'BUY',
+        unitPrice: 0,
+        updateAccountBalance: false
+      });
+      expect(createLink).toHaveBeenCalledWith({
+        data: {
+          buyActivityId: 'draft-buy-id',
+          dividendActivityId: dividend.id
+        }
+      });
+      expect(emit).toHaveBeenCalled();
+    });
   });
 
   describe('deleteActivities', () => {

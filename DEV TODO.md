@@ -36,8 +36,9 @@
 - [x] Correct Fidelity import process - Fidelity brokerage CSVs are imported locally in USD for Fidelity accounts. Unsupported transactions and cash reinvestments are available in the skipped-rows download; cash balances are not updated. - Vested RSU acquisitions are imported as drafts tagged `Vested RSUs`. Enter the vest-date cost basis from the vesting records and remove `DRAFT` after correcting the activity. Drafts are excluded from portfolio calculations until corrected.
 - [x] Correct 401k import process (needs to split roth and trad transactions)
 - [x] Prevent duplicate records from loading - Duplicate imports are checked by account, timestamp, type, asset, quantity, price, currency, and fees. Skipped rows can be downloaded from the import preview. - Simultaneous imports are not serialized and may still race; matching transactions can represent legitimate separate trades.
-- [x] fix the dividend reinvestment logic for vanguard - Matched two-row dividend/reinvestment imports create both DIVIDEND and BUY activities. For older imports, change the combined dividend to quantity 1 and the full payout value, then add a BUY using the previous quantity and per-share price.
-- [ ] Does this handle stock splits? - vanguard - should this be manual as its really an exception process?
+- [x] fix the dividend reinvestment logic for vanguard - Matched two-row dividend/reinvestment imports create a DIVIDEND and a BUY tagged `Dividend Reinvestment`; the tag is carried through import preview and submission. For older imports, change the combined dividend to quantity 1 and the full payout value, then add a BUY using the previous quantity and per-share price.
+- [x] Dividend Help in Activities - Reviews filtered dividends across pages, links and tags uniquely matched buys, creates selected missing buys as drafts, and prevents duplicate helper-created buys with persistent links. Ambiguous matches remain for manual review; legacy combined dividends remain a manual correction.
+- [x] Does this handle stock splits? - vanguard - should this be manual as its really an exception process?
 - [ ] Does this handle company merges? - vanguard - should this be manual as its really an exception process?
 
 ## Account Types
@@ -54,6 +55,7 @@
 - [ ] Add FIRE/coast-FIRE support
 - [ ] add networth tracking sheet analysis
 - [ ] add salary sheet tracking analysis (Career Tab?)
+- [ ] add pension estimates to retirement tracker page
 
 ## Analysis
 
@@ -63,6 +65,7 @@
       etfs, better understand the success and failures of single stock selections
 - [ ] Better view of vested options included in analysis pages to show JNJ allocation
       and unrealized value
+- [ ] add potential awards for RSU to charts and slides in overview and other pages to show value of stock options that are increasing, add a toggle for vested vs both vested and unvested showing.
 
 ## Backend Work
 
@@ -70,6 +73,5 @@
 - [x] added skill for fast and easy development enviroment start up process
 - [x] suggested copilot skills, instructions, and hooks to improve processes
 - [x] SSH coding set up with laptop
-- [ ] Is automatic data gathering needed after a certain amount of time?
 - [x] Reset admin passcode to regular password
 - [ ] encrypted backup process

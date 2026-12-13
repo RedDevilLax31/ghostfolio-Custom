@@ -11,10 +11,14 @@ import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
 import { DataGatheringService } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.service';
 import { SymbolProfileService } from '@ghostfolio/api/services/symbol-profile/symbol-profile.service';
 import { TagService } from '@ghostfolio/api/services/tag/tag.service';
-import { NON_INVESTMENT_ACTIVITY_TYPES } from '@ghostfolio/common/config';
+import {
+  NON_INVESTMENT_ACTIVITY_TYPES,
+  TAG_ID_DIVIDEND_REINVESTMENT
+} from '@ghostfolio/common/config';
 import {
   CreateAssetProfileWithMarketDataDto,
-  CreateOrderDto
+  CreateOrderDto,
+  CreateTagDto
 } from '@ghostfolio/common/dtos';
 import { getAssetProfileIdentifier } from '@ghostfolio/common/helper';
 import {
@@ -41,6 +45,7 @@ describe('ImportService', () => {
   let importService: ImportService;
   let updateManyMarketData: jest.Mock;
   let getMarketDataItems: jest.Mock;
+  let getTagsForUser: jest.Mock;
   let findAwards: jest.Mock;
   let restoreAwardPrices: jest.Mock;
   let saveAward: jest.Mock;
@@ -61,6 +66,7 @@ describe('ImportService', () => {
     getCustomSymbolProfilesByNames = jest.fn().mockResolvedValue([]);
     updateManyMarketData = jest.fn();
     getMarketDataItems = jest.fn().mockResolvedValue([]);
+    getTagsForUser = jest.fn().mockResolvedValue([]);
     findAwards = jest.fn().mockResolvedValue([]);
     restoreAwardPrices = jest.fn();
     saveAward = jest.fn().mockResolvedValue({});
@@ -119,9 +125,7 @@ describe('ImportService', () => {
         getCustomSymbolProfilesByNames,
         getSymbolProfiles: jest.fn().mockResolvedValue([])
       } as unknown as SymbolProfileService,
-      {
-        getTagsForUser: jest.fn().mockResolvedValue([])
-      } as unknown as TagService,
+      { getTagsForUser } as unknown as TagService,
       {
         save: saveAward,
         validate: validateAward,
@@ -672,6 +676,46 @@ describe('ImportService', () => {
       expect(gatherSymbols.mock.calls[0][0].dataGatheringItems).toHaveLength(1);
     });
 
+    it('persists the Dividend Reinvestment tag on an imported buy', async () => {
+      const tag = {
+        id: TAG_ID_DIVIDEND_REINVESTMENT,
+        isUsed: true,
+        name: 'Dividend Reinvestment',
+        userId: null
+      };
+      getTagsForUser.mockResolvedValue([tag]);
+      createActivity.mockImplementation(async (data) => ({
+        ...data,
+        id: 'created',
+        SymbolProfile: {
+          currency: 'USD',
+          dataSource: DataSource.YAHOO,
+          symbol: 'VBR'
+        }
+      }));
+
+      await importActivities({
+        activitiesDto: [
+          {
+            ...createActivityDto({
+              dataSource: DataSource.YAHOO,
+              date: '2026-03-31T00:00:00.000Z',
+              symbol: 'VBR',
+              type: 'BUY'
+            }),
+            tags: [TAG_ID_DIVIDEND_REINVESTMENT]
+          }
+        ],
+        tagsDto: [{ id: tag.id, name: tag.name }]
+      });
+
+      expect(createActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tags: [{ id: TAG_ID_DIVIDEND_REINVESTMENT }]
+        })
+      );
+    });
+
     it('keeps the asset profile of an investment activity after a non-investment activity', async () => {
       mockCreatedAssetProfiles([
         { dataSource: DataSource.MANUAL, symbol: CUSTOM_ASSET_PROFILE_SYMBOL },
@@ -1033,13 +1077,15 @@ describe('ImportService', () => {
     assetProfilesWithMarketDataDto = [],
     includeSkipped,
     isDryRun,
-    isPlan401k
+    isPlan401k,
+    tagsDto = []
   }: {
     activitiesDto: CreateOrderDto[];
     assetProfilesWithMarketDataDto?: CreateAssetProfileWithMarketDataDto[];
     includeSkipped?: boolean;
     isDryRun?: boolean;
     isPlan401k?: boolean;
+    tagsDto?: CreateTagDto[];
   }) {
     return importService.import({
       activitiesDto,
@@ -1049,7 +1095,7 @@ describe('ImportService', () => {
       isPlan401k,
       accountsWithBalancesDto: [],
       platformsDto: [],
-      tagsDto: [],
+      tagsDto,
       user: {
         id: 'user-id',
         permissions: [],

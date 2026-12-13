@@ -1,9 +1,11 @@
 import { UserService } from '@ghostfolio/client/services/user/user.service';
+import { TAG_ID_DIVIDEND_REINVESTMENT } from '@ghostfolio/common/config';
 import { CreateOrderDto, UpdateOrderDto } from '@ghostfolio/common/dtos';
 import { Activity, User } from '@ghostfolio/common/interfaces';
 import { hasPermission, permissions } from '@ghostfolio/common/permissions';
 import { internalRoutes } from '@ghostfolio/common/routes/routes';
 import { Scope, hasScope, scopes } from '@ghostfolio/common/scopes';
+import { NotificationService } from '@ghostfolio/ui/notifications';
 import { DataService, PresentationModeService } from '@ghostfolio/ui/services';
 
 import {
@@ -46,6 +48,7 @@ export class GfActivityDialogHostComponent implements OnDestroy, OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly deviceDetectorService = inject(DeviceDetectorService);
   private readonly dialog = inject(MatDialog);
+  private readonly notificationService = inject(NotificationService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly presentationMode = inject(PresentationModeService);
@@ -84,6 +87,11 @@ export class GfActivityDialogHostComponent implements OnDestroy, OnInit {
               );
             }),
             catchError(() => {
+              if (mode === 'reinvest') {
+                this.notificationService.alert({
+                  title: $localize`Could not load the dividend reinvestment.`
+                });
+              }
               this.navigateBack();
 
               return EMPTY;
@@ -127,6 +135,55 @@ export class GfActivityDialogHostComponent implements OnDestroy, OnInit {
         ) {
           this.navigateBack();
 
+          return;
+        }
+
+        if (mode === 'reinvest') {
+          if (activity?.type !== 'DIVIDEND') {
+            this.navigateBack();
+            return;
+          }
+          this.dataService
+            .fetchDividendReinvestmentEstimate(activity.id)
+            .pipe(
+              takeUntil(this.dialogClosed),
+              takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe({
+              error: () => {
+                this.notificationService.alert({
+                  title: $localize`Could not load the dividend reinvestment.`
+                });
+                this.navigateBack();
+              },
+              next: (estimate) => {
+                this.openDialog({
+                  activity: {
+                    ...activity,
+                    id: null,
+                    type: 'BUY',
+                    fee: 0,
+                    comment: null,
+                    quantity: estimate.quantity,
+                    unitPrice: estimate.unitPrice ?? null,
+                    tags: [
+                      {
+                        id: TAG_ID_DIVIDEND_REINVESTMENT,
+                        name: 'Dividend Reinvestment',
+                        userId: null
+                      }
+                    ]
+                  },
+                  isUpdate: false,
+                  reinvestment: {
+                    dividendId: activity.id,
+                    hasDividendReinvestment: estimate.hasDividendReinvestment,
+                    priceDate: estimate.priceDate
+                  },
+                  user
+                });
+              }
+            });
           return;
         }
 
@@ -180,10 +237,12 @@ export class GfActivityDialogHostComponent implements OnDestroy, OnInit {
   private openDialog({
     activity,
     isUpdate,
+    reinvestment,
     user
   }: {
     activity: CreateOrUpdateActivityDialogParams['activity'];
     isUpdate: boolean;
+    reinvestment?: CreateOrUpdateActivityDialogParams['reinvestment'];
     user: User;
   }) {
     const deviceType = this.deviceDetectorService.getDeviceInfo().deviceType;
@@ -194,6 +253,7 @@ export class GfActivityDialogHostComponent implements OnDestroy, OnInit {
     >(GfCreateOrUpdateActivityDialogComponent, {
       data: {
         activity,
+        reinvestment,
         user,
         accounts: user?.accounts
       },
@@ -207,30 +267,41 @@ export class GfActivityDialogHostComponent implements OnDestroy, OnInit {
     dialogRef
       .afterClosed()
       .pipe(takeUntil(this.dialogClosed), takeUntilDestroyed(this.destroyRef))
-      .subscribe((result: CreateOrderDto | UpdateOrderDto | null) => {
-        if (!result) {
-          this.navigateBack();
-
-          return;
-        }
-
-        const request$: Observable<unknown> = isUpdate
-          ? this.dataService.putActivity(result as UpdateOrderDto)
-          : this.dataService.postActivity(result);
-
-        request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-          error: () => {
+      .subscribe(
+        (
+          result:
+            CreateOrderDto | UpdateOrderDto | { reinvestmentSaved: true } | null
+        ) => {
+          if (!result) {
             this.navigateBack();
-          },
-          next: () => {
-            // Deliberately not bound to the destroy reference: navigating back
-            // destroys this component and the refreshed user is what makes the
-            // activities page reload its data
-            this.userService.get(true).subscribe();
 
-            this.navigateBack();
+            return;
           }
-        });
-      });
+
+          if ('reinvestmentSaved' in result) {
+            this.userService.get(true).subscribe();
+            this.navigateBack();
+            return;
+          }
+
+          const request$: Observable<unknown> = isUpdate
+            ? this.dataService.putActivity(result as UpdateOrderDto)
+            : this.dataService.postActivity(result);
+
+          request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            error: () => {
+              this.navigateBack();
+            },
+            next: () => {
+              // Deliberately not bound to the destroy reference: navigating back
+              // destroys this component and the refreshed user is what makes the
+              // activities page reload its data
+              this.userService.get(true).subscribe();
+
+              this.navigateBack();
+            }
+          });
+        }
+      );
   }
 }

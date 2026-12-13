@@ -28,6 +28,7 @@ import {
   GATHER_ASSET_PROFILE_PROCESS_JOB_OPTIONS,
   NON_INVESTMENT_ACTIVITY_TYPES,
   TAG_ID_DRAFT,
+  TAG_ID_DIVIDEND_REINVESTMENT,
   TAG_ID_EXCLUDE_FROM_ANALYSIS
 } from '@ghostfolio/common/config';
 import {
@@ -37,19 +38,27 @@ import {
   getStartOfUtcDateOfTomorrow,
   hasGhostfolioPrefix,
   isAccountBalanceInFuture,
-  isDraftActivity
+  isDraftActivity,
+  resetHours
 } from '@ghostfolio/common/helper';
 import {
   ActivitiesResponse,
   ActivityAssetOption,
   Activity,
   AssetProfileIdentifier,
+  DividendReinvestmentCandidate,
+  DividendReinvestmentReviewResponse,
+  DividendReinvestmentSubmitResponse,
   EnhancedAssetProfile,
   Filter
 } from '@ghostfolio/common/interfaces';
 import { OrderWithAccount } from '@ghostfolio/common/types';
 
-import { Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   AssetClass,
@@ -81,6 +90,872 @@ export class ActivitiesService {
     private readonly symbolProfileService: SymbolProfileService,
     private readonly tagService: TagService
   ) {}
+
+  /**
+   * Permanently adjusts the BUY and SELL activities of an asset profile before
+   * the split date: the quantity is multiplied by numerator / denominator and
+   * the unit price divided by it. A note is appended to each comment.
+   */
+  public async applyStockSplit({
+    dataSource,
+    date,
+    denominator,
+    numerator,
+    symbol,
+    userId
+  }: {
+    date: Date;
+    denominator: number;
+    numerator: number;
+    userId: string;
+  } & AssetProfileIdentifier): Promise<{ count: number }> {
+    const ratio = new Big(numerator).div(denominator);
+    const note = `${numerator}-for-${denominator} stock split on ${date.toISOString().slice(0, 10)} (qty x${ratio.toNumber()}, price /${ratio.toNumber()})`;
+
+    const activities = await this.prismaService.order.findMany({
+      select: { comment: true, id: true, quantity: true, unitPrice: true },
+      where: {
+        date: { lt: resetHours(date) },
+        SymbolProfile: { dataSource, symbol },
+        type: { in: [ActivityType.BUY, ActivityType.SELL] },
+        userId
+      }
+    });
+
+    if (activities.length === 0) {
+      return { count: 0 };
+    }
+
+    await this.prismaService.$transaction(
+      activities.map(({ comment, id, quantity, unitPrice }) => {
+        return this.prismaService.order.update({
+          data: {
+            comment: comment ? `${comment}\n${note}` : note,
+            quantity: new Big(quantity).mul(ratio).toNumber(),
+            unitPrice: new Big(unitPrice).div(ratio).toNumber()
+          },
+          where: { id }
+        });
+      })
+    );
+
+    this.eventEmitter.emit(
+      PortfolioChangedEvent.getName(),
+      new PortfolioChangedEvent({ userId })
+    );
+
+    return { count: activities.length };
+  }
+
+  public async reviewDividendReinvestments({
+    activityTypes,
+    draftsOnly,
+    endDate,
+    filters,
+    startDate,
+    userId
+  }: {
+    activityTypes?: ActivityType[];
+    draftsOnly?: boolean;
+    endDate?: Date;
+    filters?: Filter[];
+    startDate?: Date;
+    userId: string;
+  }): Promise<DividendReinvestmentReviewResponse> {
+    if (
+      activityTypes?.length &&
+      !activityTypes.includes(ActivityType.DIVIDEND)
+    ) {
+      return { activities: [] };
+    }
+
+    const dividends = await this.prismaService.order.findMany({
+      include: {
+        account: { select: { name: true } },
+        SymbolProfile: {
+          select: { currency: true, dataSource: true, name: true, symbol: true }
+        }
+      },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      where: this.getWhereClause({
+        draftsOnly,
+        endDate,
+        filters,
+        includeDrafts: true,
+        startDate,
+        types: [ActivityType.DIVIDEND],
+        userId,
+        withExcludedAccountsAndActivities: true
+      })
+    });
+
+    if (dividends.length === 0) {
+      return { activities: [] };
+    }
+
+    const dateRanges = dividends.map(({ date }) => this.getUtcDateRange(date));
+    const minDate = new Date(
+      Math.min(...dateRanges.map(({ start }) => start.getTime()))
+    );
+    const maxDate = new Date(
+      Math.max(...dateRanges.map(({ end }) => end.getTime()))
+    );
+    const assetProfiles = uniqBy(
+      dividends.map(({ SymbolProfile }) => ({
+        dataSource: SymbolProfile.dataSource,
+        symbol: SymbolProfile.symbol
+      })),
+      ({ dataSource, symbol }) => `${dataSource}:${symbol}`
+    );
+    const buys = await this.prismaService.order.findMany({
+      include: {
+        account: { select: { name: true } },
+        SymbolProfile: {
+          select: { currency: true, dataSource: true, symbol: true }
+        }
+      },
+      where: {
+        date: { gte: minDate, lte: maxDate },
+        SymbolProfile: {
+          OR: assetProfiles.map(({ dataSource, symbol }) => ({
+            dataSource,
+            symbol
+          }))
+        },
+        type: ActivityType.BUY,
+        userId
+      }
+    });
+
+    const allLinks = await this.prismaService.dividendReinvestmentLink.findMany(
+      {
+        include: {
+          buyActivity: {
+            include: {
+              account: { select: { name: true } },
+              SymbolProfile: {
+                select: { currency: true, dataSource: true, symbol: true }
+              },
+              tags: { select: { id: true } }
+            }
+          }
+        },
+        where: {
+          OR: [
+            { dividendActivityId: { in: dividends.map(({ id }) => id) } },
+            { buyActivityId: { in: buys.map(({ id }) => id) } }
+          ]
+        }
+      }
+    );
+    const linkedByDividendId = new Map(
+      allLinks.map((link) => [link.dividendActivityId, link])
+    );
+    const linkedDividendByBuyId = new Map(
+      allLinks.map((link) => [link.buyActivityId, link.dividendActivityId])
+    );
+    let linkedCount = 0;
+    for (const link of allLinks) {
+      if (
+        !link.buyActivity.tags.some(
+          ({ id }) => id === TAG_ID_DIVIDEND_REINVESTMENT
+        )
+      ) {
+        await this.prismaService.order.update({
+          data: { tags: { connect: { id: TAG_ID_DIVIDEND_REINVESTMENT } } },
+          where: { id: link.buyActivityId }
+        });
+        linkedCount++;
+      }
+    }
+    const matchingBuysByDividend = new Map(
+      dividends.map((dividend) => [
+        dividend.id,
+        buys.filter((buy) => {
+          return this.isMatchingDividendBuy(dividend, buy);
+        })
+      ])
+    );
+    const dividendsByMatchingBuyId = new Map<string, number>();
+
+    for (const [dividendId, matchingBuys] of matchingBuysByDividend) {
+      if (linkedByDividendId.has(dividendId)) {
+        continue;
+      }
+
+      for (const buy of matchingBuys) {
+        if (!linkedDividendByBuyId.has(buy.id)) {
+          dividendsByMatchingBuyId.set(
+            buy.id,
+            (dividendsByMatchingBuyId.get(buy.id) ?? 0) + 1
+          );
+        }
+      }
+    }
+
+    for (const dividend of dividends) {
+      const matchingBuys = matchingBuysByDividend.get(dividend.id) ?? [];
+      if (
+        linkedByDividendId.has(dividend.id) ||
+        matchingBuys.length !== 1 ||
+        dividendsByMatchingBuyId.get(matchingBuys[0].id) !== 1 ||
+        linkedDividendByBuyId.has(matchingBuys[0].id)
+      ) {
+        continue;
+      }
+
+      if (
+        await this.tagAndLinkDividendReinvestment({
+          buyId: matchingBuys[0].id,
+          dividendId: dividend.id
+        })
+      ) {
+        linkedCount += 1;
+      }
+    }
+
+    const currentLinks =
+      await this.prismaService.dividendReinvestmentLink.findMany({
+        include: {
+          buyActivity: {
+            include: {
+              account: { select: { name: true } },
+              SymbolProfile: {
+                select: { currency: true, dataSource: true, symbol: true }
+              },
+              tags: { select: { id: true } }
+            }
+          }
+        },
+        where: {
+          dividendActivityId: { in: dividends.map(({ id }) => id) }
+        }
+      });
+    for (const link of currentLinks) {
+      linkedByDividendId.set(link.dividendActivityId, link);
+      linkedDividendByBuyId.set(link.buyActivityId, link.dividendActivityId);
+    }
+
+    if (linkedCount > 0) {
+      this.eventEmitter.emit(
+        PortfolioChangedEvent.getName(),
+        new PortfolioChangedEvent({ userId })
+      );
+    }
+
+    const dividendsNeedingEstimates = dividends.filter((dividend) => {
+      return (
+        !linkedByDividendId.has(dividend.id) &&
+        (dividend.currency ?? dividend.SymbolProfile.currency) ===
+          dividend.SymbolProfile.currency &&
+        new Big(dividend.quantity).mul(dividend.unitPrice).gt(0)
+      );
+    });
+    const historicalPrices = dividendsNeedingEstimates.length
+      ? await this.prismaService.marketData.findMany({
+          orderBy: { date: 'desc' },
+          select: {
+            dataSource: true,
+            date: true,
+            marketPrice: true,
+            symbol: true
+          },
+          where: {
+            OR: dividendsNeedingEstimates.map((dividend) => {
+              const { end, start } = this.getUtcDateRange(dividend.date);
+
+              return {
+                dataSource: dividend.SymbolProfile.dataSource,
+                date: {
+                  gte: new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000),
+                  lte: end
+                },
+                marketPrice: { gt: 0 },
+                symbol: dividend.SymbolProfile.symbol
+              };
+            })
+          }
+        })
+      : [];
+    const priceEstimateByDividendId = new Map(
+      dividendsNeedingEstimates.flatMap((dividend) => {
+        const { end, start } = this.getUtcDateRange(dividend.date);
+        const price = historicalPrices.find(
+          ({ dataSource, date, marketPrice, symbol }) => {
+            return (
+              dataSource === dividend.SymbolProfile.dataSource &&
+              symbol === dividend.SymbolProfile.symbol &&
+              date >= new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000) &&
+              date <= end &&
+              Number.isFinite(marketPrice) &&
+              marketPrice > 0
+            );
+          }
+        );
+
+        return price ? [[dividend.id, price] as const] : [];
+      })
+    );
+
+    const activities: DividendReinvestmentCandidate[] = dividends.map(
+      (dividend) => {
+        const link = linkedByDividendId.get(dividend.id);
+        const matchingBuys = matchingBuysByDividend.get(dividend.id) ?? [];
+        const linkedBuy = link?.buyActivity;
+        const displayedBuys = linkedBuy ? [linkedBuy] : matchingBuys;
+        const priceEstimate = priceEstimateByDividendId.get(dividend.id);
+        const hasAmbiguousMatch =
+          matchingBuys.some((buy) => {
+            return (
+              linkedDividendByBuyId.has(buy.id) &&
+              linkedDividendByBuyId.get(buy.id) !== dividend.id
+            );
+          }) ||
+          matchingBuys.some((buy) => {
+            return (
+              !linkedDividendByBuyId.has(buy.id) &&
+              dividendsByMatchingBuyId.get(buy.id) !== 1
+            );
+          });
+
+        return {
+          accountName: dividend.account?.name ?? null,
+          currency: dividend.currency ?? dividend.SymbolProfile.currency,
+          dataSource: dividend.SymbolProfile.dataSource,
+          date: dividend.date.toISOString(),
+          id: dividend.id,
+          matchingBuys: displayedBuys.map((buy) => ({
+            accountName: buy.account?.name ?? null,
+            currency: buy.currency ?? buy.SymbolProfile.currency,
+            date: buy.date.toISOString(),
+            fee: buy.fee,
+            id: buy.id,
+            isLinkedToOtherDividend:
+              linkedDividendByBuyId.has(buy.id) &&
+              linkedDividendByBuyId.get(buy.id) !== dividend.id,
+            quantity: buy.quantity,
+            unitPrice: buy.unitPrice
+          })),
+          name: dividend.SymbolProfile.name ?? dividend.SymbolProfile.symbol,
+          payout: new Big(dividend.quantity).mul(dividend.unitPrice).toNumber(),
+          priceDate: priceEstimate?.date?.toISOString(),
+          priceEstimate: priceEstimate?.marketPrice,
+          quantityEstimate: priceEstimate
+            ? new Big(dividend.quantity)
+                .mul(dividend.unitPrice)
+                .div(priceEstimate.marketPrice)
+                .toNumber()
+            : undefined,
+          status: link
+            ? 'LINKED'
+            : matchingBuys.length || hasAmbiguousMatch
+              ? 'AMBIGUOUS'
+              : 'ELIGIBLE',
+          symbol: dividend.SymbolProfile.symbol
+        };
+      }
+    );
+
+    return { activities };
+  }
+
+  public async getDividendReinvestmentEstimate({
+    dividendId,
+    userId
+  }: {
+    dividendId: string;
+    userId: string;
+  }) {
+    const dividend = await this.prismaService.order.findFirst({
+      include: {
+        SymbolProfile: {
+          select: { currency: true, dataSource: true, symbol: true }
+        },
+        dividendReinvestmentDividend: { select: { buyActivityId: true } }
+      },
+      where: { id: dividendId, type: ActivityType.DIVIDEND, userId }
+    });
+
+    if (!dividend) {
+      throw new NotFoundException('Dividend not found');
+    }
+
+    const price = await this.getDividendPriceEstimate(dividend);
+    return {
+      hasDividendReinvestment: !!dividend.dividendReinvestmentDividend,
+      priceDate: price?.date.toISOString(),
+      unitPrice: price?.marketPrice,
+      quantity: price
+        ? new Big(dividend.quantity)
+            .mul(dividend.unitPrice)
+            .div(price.marketPrice)
+            .toNumber()
+        : undefined
+    };
+  }
+
+  public async createDividendReinvestmentActivity({
+    allowUnlinked,
+    data,
+    dividendId
+  }: {
+    allowUnlinked: boolean;
+    data: Parameters<ActivitiesService['createActivity']>[0];
+    dividendId: string;
+  }) {
+    const userId = data.userId;
+    if (data.type !== ActivityType.BUY || data.updateAccountBalance) {
+      throw new ConflictException(
+        'A reinvestment must be a buy without a cash balance update'
+      );
+    }
+
+    const activity = await this.prismaService.$transaction(async (prisma) => {
+      const dividend = await prisma.order.findFirst({
+        include: {
+          SymbolProfile: {
+            select: { currency: true, dataSource: true, symbol: true }
+          },
+          dividendReinvestmentDividend: { select: { buyActivityId: true } }
+        },
+        where: { id: dividendId, type: ActivityType.DIVIDEND, userId }
+      });
+      if (!dividend) {
+        throw new NotFoundException('Dividend not found');
+      }
+      if (dividend.dividendReinvestmentDividend && !allowUnlinked) {
+        throw new ConflictException({
+          code: 'REINVESTMENT_ALREADY_LINKED',
+          message: 'A linked reinvestment buy already exists'
+        });
+      }
+      const profile =
+        data.SymbolProfile.connectOrCreate?.where.dataSource_symbol;
+      if (
+        profile?.dataSource !== dividend.SymbolProfile.dataSource ||
+        profile?.symbol !== dividend.SymbolProfile.symbol
+      ) {
+        throw new ConflictException(
+          'The buy must match the dividend account, asset, currency, date, and payout'
+        );
+      }
+      if (
+        data.quantity <= 0 ||
+        data.unitPrice <= 0 ||
+        !this.isMatchingDividendBuy(dividend, {
+          accountId: data.accountId ?? null,
+          currency: data.currency ?? null,
+          date: data.date instanceof Date ? data.date : new Date(data.date),
+          fee: data.fee,
+          quantity: data.quantity,
+          SymbolProfile: dividend.SymbolProfile,
+          symbolProfileId: dividend.symbolProfileId,
+          unitPrice: data.unitPrice
+        })
+      ) {
+        throw new ConflictException(
+          'The buy must match the dividend account, asset, currency, date, and payout'
+        );
+      }
+
+      data.tags = [
+        ...(data.tags ?? []).filter(
+          ({ id }) => id !== TAG_ID_DIVIDEND_REINVESTMENT
+        ),
+        { id: TAG_ID_DIVIDEND_REINVESTMENT }
+      ];
+      const buy = await this.createActivity(data, {
+        deferEvents: true,
+        reuseManualAssetProfile: true,
+        transaction: prisma
+      });
+      if (
+        buy.quantity <= 0 ||
+        buy.unitPrice <= 0 ||
+        !this.isMatchingDividendBuy(dividend, buy)
+      ) {
+        throw new ConflictException(
+          'The buy must match the dividend account, asset, currency, date, and payout'
+        );
+      }
+      if (!dividend.dividendReinvestmentDividend) {
+        try {
+          await prisma.dividendReinvestmentLink.create({
+            data: { buyActivityId: buy.id, dividendActivityId: dividend.id }
+          });
+        } catch (error) {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+          ) {
+            throw new ConflictException({
+              code: 'REINVESTMENT_ALREADY_LINKED',
+              message: 'A linked reinvestment buy already exists'
+            });
+          }
+          throw error;
+        }
+      }
+      return buy;
+    });
+    this.emitActivityCreated(activity);
+    return activity;
+  }
+
+  public async createDividendReinvestments({
+    dividendIds,
+    userId
+  }: {
+    dividendIds: string[];
+    userId: string;
+  }): Promise<DividendReinvestmentSubmitResponse> {
+    const dividends = await this.prismaService.order.findMany({
+      include: {
+        account: { select: { name: true } },
+        SymbolProfile: {
+          select: { currency: true, dataSource: true, name: true, symbol: true }
+        }
+      },
+      where: {
+        id: { in: dividendIds },
+        type: ActivityType.DIVIDEND,
+        userId
+      }
+    });
+
+    if (dividends.length !== dividendIds.length) {
+      throw new NotFoundException(
+        'One or more selected dividends were not found'
+      );
+    }
+
+    let created = 0;
+    for (const dividend of dividends) {
+      const existingLink =
+        await this.prismaService.dividendReinvestmentLink.findUnique({
+          where: { dividendActivityId: dividend.id }
+        });
+      if (existingLink) {
+        continue;
+      }
+
+      const matchingBuys = await this.getMatchingBuysForDividend(
+        dividend,
+        userId
+      );
+      if (matchingBuys.length === 1) {
+        throw new ConflictException(
+          'A matching buy already exists; review the dividend again before creating another'
+        );
+      }
+
+      const priceEstimate = await this.getDividendPriceEstimate(dividend);
+      const comment = priceEstimate
+        ? `Estimated using historical price from ${priceEstimate.date.toISOString().slice(0, 10)}. This is an estimate.`
+        : 'No usable historical price was available within seven days before this dividend date. Please correct quantity and price manually.';
+
+      try {
+        const activity = await this.prismaService.$transaction(
+          async (prisma) => {
+            const createdActivity = await this.createActivity(
+              {
+                accountId: dividend.accountId ?? undefined,
+                comment,
+                currency: dividend.currency ?? dividend.SymbolProfile.currency,
+                date: dividend.date,
+                fee: 0,
+                quantity: priceEstimate
+                  ? new Big(dividend.quantity)
+                      .mul(dividend.unitPrice)
+                      .div(priceEstimate.marketPrice)
+                      .toNumber()
+                  : 0,
+                symbol: dividend.SymbolProfile.symbol,
+                tags: [
+                  { id: TAG_ID_DRAFT },
+                  { id: TAG_ID_DIVIDEND_REINVESTMENT }
+                ],
+                type: ActivityType.BUY,
+                unitPrice: priceEstimate?.marketPrice ?? 0,
+                updateAccountBalance: false,
+                userId,
+                user: { connect: { id: userId } },
+                SymbolProfile: {
+                  connectOrCreate: {
+                    create: {
+                      currency: dividend.SymbolProfile.currency,
+                      dataSource: dividend.SymbolProfile.dataSource,
+                      name: dividend.SymbolProfile.name,
+                      symbol: dividend.SymbolProfile.symbol
+                    },
+                    where: {
+                      dataSource_symbol: {
+                        dataSource: dividend.SymbolProfile.dataSource,
+                        symbol: dividend.SymbolProfile.symbol
+                      }
+                    }
+                  }
+                }
+              },
+              { deferEvents: true, transaction: prisma }
+            );
+
+            await prisma.dividendReinvestmentLink.create({
+              data: {
+                buyActivityId: createdActivity.id,
+                dividendActivityId: dividend.id
+              }
+            });
+
+            return createdActivity;
+          }
+        );
+
+        created += 1;
+        this.emitActivityCreated(activity);
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        ) {
+          continue;
+        }
+
+        throw error;
+      }
+    }
+
+    if (created > 0) {
+      this.eventEmitter.emit(
+        PortfolioChangedEvent.getName(),
+        new PortfolioChangedEvent({ userId })
+      );
+    }
+
+    return { created, linked: 0 };
+  }
+
+  public async linkDividendReinvestments({
+    links,
+    userId
+  }: {
+    links: { buyId: string; dividendId: string }[];
+    userId: string;
+  }): Promise<DividendReinvestmentSubmitResponse> {
+    let linked = 0;
+
+    for (const { buyId, dividendId } of links) {
+      const [dividend, buy] = await Promise.all([
+        this.prismaService.order.findFirst({
+          include: {
+            SymbolProfile: {
+              select: { currency: true, dataSource: true, symbol: true }
+            }
+          },
+          where: { id: dividendId, type: ActivityType.DIVIDEND, userId }
+        }),
+        this.prismaService.order.findFirst({
+          include: {
+            SymbolProfile: {
+              select: { currency: true, dataSource: true, symbol: true }
+            }
+          },
+          where: { id: buyId, type: ActivityType.BUY, userId }
+        })
+      ]);
+
+      if (!dividend || !buy) {
+        throw new NotFoundException(
+          'The selected dividend or buy was not found'
+        );
+      }
+      if (!this.isMatchingDividendBuy(dividend, buy)) {
+        throw new ConflictException(
+          'The selected buy does not match the dividend account, asset, currency, date, and payout'
+        );
+      }
+
+      const existingLink =
+        await this.prismaService.dividendReinvestmentLink.findUnique({
+          where: { dividendActivityId: dividendId }
+        });
+      if (existingLink?.buyActivityId === buyId) {
+        await this.prismaService.order.update({
+          data: { tags: { connect: { id: TAG_ID_DIVIDEND_REINVESTMENT } } },
+          where: { id: buyId }
+        });
+        continue;
+      }
+      if (existingLink) {
+        throw new ConflictException('This dividend is already linked to a buy');
+      }
+
+      if (await this.tagAndLinkDividendReinvestment({ buyId, dividendId })) {
+        linked += 1;
+      } else {
+        const currentLink =
+          await this.prismaService.dividendReinvestmentLink.findUnique({
+            where: { dividendActivityId: dividendId }
+          });
+        if (currentLink?.buyActivityId !== buyId) {
+          throw new ConflictException(
+            'This buy is already linked to a dividend'
+          );
+        }
+      }
+    }
+
+    if (linked > 0) {
+      this.eventEmitter.emit(
+        PortfolioChangedEvent.getName(),
+        new PortfolioChangedEvent({ userId })
+      );
+    }
+
+    return { created: 0, linked };
+  }
+
+  private async getMatchingBuysForDividend(
+    dividend: {
+      accountId: string | null;
+      currency: string | null;
+      date: Date;
+      quantity: number;
+      unitPrice: number;
+      symbolProfileId: string;
+      SymbolProfile: { currency: string };
+    },
+    userId: string
+  ) {
+    const { end, start } = this.getUtcDateRange(dividend.date);
+    const buys = await this.prismaService.order.findMany({
+      include: { SymbolProfile: { select: { currency: true } } },
+      where: {
+        accountId: dividend.accountId,
+        date: { gte: start, lte: end },
+        symbolProfileId: dividend.symbolProfileId,
+        type: ActivityType.BUY,
+        userId
+      }
+    });
+
+    return buys.filter((buy) => this.isMatchingDividendBuy(dividend, buy));
+  }
+
+  private async getDividendPriceEstimate(dividend: {
+    currency: string | null;
+    date: Date;
+    quantity: number;
+    unitPrice: number;
+    SymbolProfile: {
+      currency: string;
+      dataSource: DataSource;
+      symbol: string;
+    };
+  }): Promise<{ date: Date; marketPrice: number } | null> {
+    const currency = dividend.currency ?? dividend.SymbolProfile.currency;
+    if (
+      currency !== dividend.SymbolProfile.currency ||
+      new Big(dividend.quantity).mul(dividend.unitPrice).lte(0)
+    ) {
+      return null;
+    }
+
+    const { end, start } = this.getUtcDateRange(dividend.date);
+    const price = await this.prismaService.marketData.findFirst({
+      orderBy: { date: 'desc' },
+      select: { date: true, marketPrice: true },
+      where: {
+        dataSource: dividend.SymbolProfile.dataSource,
+        date: {
+          gte: new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000),
+          lte: end
+        },
+        marketPrice: { gt: 0 },
+        symbol: dividend.SymbolProfile.symbol
+      }
+    });
+
+    return price;
+  }
+
+  private getUtcDateRange(date: Date) {
+    const start = new Date(
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+    );
+
+    return {
+      end: new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1),
+      start
+    };
+  }
+
+  private isMatchingDividendBuy(
+    dividend: {
+      accountId: string | null;
+      currency: string | null;
+      date: Date;
+      quantity: number;
+      unitPrice: number;
+      symbolProfileId: string;
+      SymbolProfile: { currency: string };
+    },
+    buy: {
+      accountId: string | null;
+      currency: string | null;
+      date: Date;
+      fee: number;
+      quantity: number;
+      unitPrice: number;
+      symbolProfileId: string;
+      SymbolProfile: { currency: string };
+    }
+  ) {
+    const dividendDate = this.getUtcDateRange(dividend.date).start;
+    const buyDate = this.getUtcDateRange(buy.date).start;
+    const dividendPayout = new Big(dividend.quantity).mul(dividend.unitPrice);
+    const buyValue = new Big(buy.quantity).mul(buy.unitPrice).plus(buy.fee);
+
+    return (
+      dividend.accountId === buy.accountId &&
+      dividend.symbolProfileId === buy.symbolProfileId &&
+      (dividend.currency ?? dividend.SymbolProfile.currency) ===
+        (buy.currency ?? buy.SymbolProfile.currency) &&
+      dividendDate.getTime() === buyDate.getTime() &&
+      buyValue.minus(dividendPayout).abs().lte(0.01)
+    );
+  }
+
+  private async tagAndLinkDividendReinvestment({
+    buyId,
+    dividendId
+  }: {
+    buyId: string;
+    dividendId: string;
+  }) {
+    try {
+      await this.prismaService.$transaction(async (prisma) => {
+        await prisma.dividendReinvestmentLink.create({
+          data: { buyActivityId: buyId, dividendActivityId: dividendId }
+        });
+        await prisma.order.update({
+          data: { tags: { connect: { id: TAG_ID_DIVIDEND_REINVESTMENT } } },
+          where: { id: buyId }
+        });
+      });
+
+      return true;
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        return false;
+      }
+
+      throw error;
+    }
+  }
 
   public areCashActivitiesExcludedByFilters(filters: Filter[] = []) {
     const {
@@ -183,6 +1058,7 @@ export class ActivitiesService {
     options: {
       transaction?: Prisma.TransactionClient;
       deferEvents?: boolean;
+      reuseManualAssetProfile?: boolean;
     } = {}
   ): Promise<Prisma.OrderGetPayload<{ include: { SymbolProfile: true } }>> {
     const tags = data.tags ?? [];
@@ -221,7 +1097,8 @@ export class ActivitiesService {
 
     if (
       NON_INVESTMENT_ACTIVITY_TYPES.includes(data.type) ||
-      (data.SymbolProfile.connectOrCreate.create.dataSource === 'MANUAL' &&
+      (!options.reuseManualAssetProfile &&
+        data.SymbolProfile.connectOrCreate.create.dataSource === 'MANUAL' &&
         data.type === 'BUY')
     ) {
       const assetClass = data.assetClass;
@@ -751,6 +1628,19 @@ export class ActivitiesService {
       this.prismaService.order.count({ where })
     ]);
 
+    const dividendIds = orders
+      .filter(({ type }) => type === ActivityType.DIVIDEND)
+      .map(({ id }) => id);
+    const dividendLinks = dividendIds.length
+      ? await this.prismaService.dividendReinvestmentLink.findMany({
+          select: { dividendActivityId: true },
+          where: { dividendActivityId: { in: dividendIds } }
+        })
+      : [];
+    const linkedDividendIds = new Set(
+      dividendLinks.map(({ dividendActivityId }) => dividendActivityId)
+    );
+
     for (const order of orders) {
       if (order.account) {
         order.account.tags = (
@@ -826,6 +1716,7 @@ export class ActivitiesService {
         return {
           ...omit(order, ['SymbolProfile']),
           assetProfile,
+          hasDividendReinvestment: linkedDividendIds.has(order.id),
           feeInAssetProfileCurrency,
           feeInBaseCurrency,
           unitPriceInAssetProfileCurrency,

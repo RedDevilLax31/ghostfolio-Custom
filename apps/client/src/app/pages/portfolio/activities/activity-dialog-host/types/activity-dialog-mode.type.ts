@@ -1,1 +1,1 @@
-export type ActivityDialogMode = 'clone' | 'create' | 'update';
+export type ActivityDialogMode = 'clone' | 'create' | 'reinvest' | 'update';

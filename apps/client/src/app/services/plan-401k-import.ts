@@ -1,3 +1,4 @@
+import { TAG_ID_DIVIDEND_REINVESTMENT } from '@ghostfolio/common/config';
 import { CreateOrderDto, CreateTagDto } from '@ghostfolio/common/dtos';
 import { isValidDateAfter1970 } from '@ghostfolio/common/helper';
 import { DataSource } from '@ghostfolio/prisma/enums';
@@ -322,6 +323,9 @@ export function preparePlan401kImport({
     activities.push({
       ...common,
       quantity: Math.abs(units),
+      tags: isPlan401kDividendType(type)
+        ? [...common.tags, TAG_ID_DIVIDEND_REINVESTMENT]
+        : common.tags,
       type: units > 0 ? 'BUY' : 'SELL',
       unitPrice: price
     });

@@ -16,7 +16,14 @@ import {
   DATA_GATHERING_QUEUE_PRIORITY_HIGH,
   NON_INVESTMENT_ACTIVITY_TYPES
 } from '@ghostfolio/common/config';
-import { CreateOrderDto, UpdateOrderDto } from '@ghostfolio/common/dtos';
+import {
+  CreateDividendReinvestmentsDto,
+  CreateDividendReinvestmentActivityDto,
+  CreateOrderDto,
+  CreateStockSplitDto,
+  LinkDividendReinvestmentsDto,
+  UpdateOrderDto
+} from '@ghostfolio/common/dtos';
 import { SubscriptionType } from '@ghostfolio/common/enums';
 import { getAssetProfileIdentifier } from '@ghostfolio/common/helper';
 import {
@@ -200,6 +207,105 @@ export class ActivitiesController {
     return { activities, count };
   }
 
+  @Post('dividend-reinvestments/review')
+  @HasPermission(permissions.updateActivity)
+  @RequiresScope(scopes.activityUpdate)
+  @UseInterceptors(TransformDataSourceInRequestInterceptor)
+  public async reviewDividendReinvestments(
+    @Impersonation() { userId }: ImpersonationContext,
+    @Query()
+    {
+      accounts,
+      activityTypes,
+      assetClasses,
+      dataSource,
+      draftsOnly,
+      range,
+      symbol,
+      tags
+    }: ActivitiesFilterDto
+  ) {
+    let endDate: Date | undefined;
+    let startDate: Date | undefined;
+
+    if (range) {
+      ({ endDate, startDate } = getIntervalFromDateRange({
+        dateRange: range
+      }));
+    }
+
+    const filters = this.apiService.buildFiltersFromQueryParams({
+      filterByAccounts: accounts,
+      filterByAssetClasses: assetClasses,
+      filterByDataSource: dataSource,
+      filterBySymbol: symbol,
+      filterByTags: tags
+    });
+
+    return this.activitiesService.reviewDividendReinvestments({
+      activityTypes,
+      draftsOnly,
+      endDate,
+      filters,
+      startDate,
+      userId
+    });
+  }
+
+  @Post('dividend-reinvestments/create')
+  @HasPermission(permissions.createActivity)
+  @RequiresScope(scopes.activityCreate)
+  public async createDividendReinvestments(
+    @Body() { dividendIds }: CreateDividendReinvestmentsDto,
+    @Impersonation() { userId }: ImpersonationContext
+  ) {
+    return this.activitiesService.createDividendReinvestments({
+      dividendIds,
+      userId
+    });
+  }
+
+  @Post('dividend-reinvestments/link')
+  @HasPermission(permissions.updateActivity)
+  @RequiresScope(scopes.activityUpdate)
+  public async linkDividendReinvestments(
+    @Body() { links }: LinkDividendReinvestmentsDto,
+    @Impersonation() { userId }: ImpersonationContext
+  ) {
+    return this.activitiesService.linkDividendReinvestments({
+      links,
+      userId
+    });
+  }
+
+  @Get(':id/dividend-reinvestment-estimate')
+  @HasPermission(permissions.createActivity)
+  @RequiresScope(scopes.activityRead)
+  @UseInterceptors(RedactValuesInResponseInterceptor)
+  public getDividendReinvestmentEstimate(
+    @Impersonation() { userId }: ImpersonationContext,
+    @Param('id') dividendId: string
+  ) {
+    return this.activitiesService.getDividendReinvestmentEstimate({
+      dividendId,
+      userId
+    });
+  }
+
+  @Post(':id/dividend-reinvestment')
+  @HasPermission(permissions.createActivity)
+  @RequiresScope(scopes.activityCreate)
+  @UseInterceptors(RedactValuesInResponseInterceptor)
+  @UseInterceptors(TransformDataSourceInRequestInterceptor)
+  @UseInterceptors(TransformDataSourceInResponseInterceptor)
+  public async createDividendReinvestmentActivity(
+    @Body() { allowUnlinked, ...data }: CreateDividendReinvestmentActivityDto,
+    @Impersonation() context: ImpersonationContext,
+    @Param('id') dividendId: string
+  ): Promise<CreateActivityResponse> {
+    return this.createActivity(data, context, { allowUnlinked, dividendId });
+  }
+
   @Get(':id')
   @RequiresScope(scopes.activityRead)
   @UseInterceptors(RedactValuesInResponseInterceptor)
@@ -229,6 +335,24 @@ export class ActivitiesController {
     return activity;
   }
 
+  @HasPermission(permissions.updateActivity)
+  @Post('split')
+  @RequiresScope(scopes.activityUpdate)
+  @UseInterceptors(TransformDataSourceInRequestInterceptor)
+  public async applyStockSplit(
+    @Body() data: CreateStockSplitDto,
+    @Impersonation() { userId }: ImpersonationContext
+  ): Promise<{ count: number }> {
+    return this.activitiesService.applyStockSplit({
+      userId,
+      dataSource: data.dataSource,
+      date: parseISO(data.date),
+      denominator: data.denominator,
+      numerator: data.numerator,
+      symbol: data.symbol
+    });
+  }
+
   @HasPermission(permissions.createActivity)
   @Post()
   @RequiresScope(scopes.activityCreate)
@@ -242,7 +366,8 @@ export class ActivitiesController {
       authenticatedUserSubscription,
       userId,
       userSubscription
-    }: ImpersonationContext
+    }: ImpersonationContext,
+    reinvestment?: { allowUnlinked: boolean; dividendId: string }
   ): Promise<CreateActivityResponse> {
     const assetProfiles = await this.validateActivity({
       authenticatedUserSubscription,
@@ -267,7 +392,7 @@ export class ActivitiesController {
 
     delete data.dataSource;
 
-    const activity = await this.activitiesService.createActivity({
+    const activityData: Parameters<ActivitiesService['createActivity']>[0] = {
       ...data,
       userId,
       date: parseISO(data.date),
@@ -290,7 +415,13 @@ export class ActivitiesController {
         return { id };
       }),
       user: { connect: { id: userId } }
-    });
+    };
+    const activity = reinvestment
+      ? await this.activitiesService.createDividendReinvestmentActivity({
+          ...reinvestment,
+          data: activityData
+        })
+      : await this.activitiesService.createActivity(activityData);
 
     if (
       isDataGatheringSupported(activity.SymbolProfile) &&

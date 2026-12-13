@@ -35,6 +35,11 @@ import { format, parseISO } from 'date-fns';
 import { DeviceDetectorService } from 'ngx-device-detector';
 import { Subscription } from 'rxjs';
 
+import { GfDividendHelpDialogComponent } from './dividend-help-dialog/dividend-help-dialog.component';
+import {
+  DividendHelpDialogParams,
+  DividendHelpDialogResult
+} from './dividend-help-dialog/interfaces';
 import { GfImportActivitiesDialogComponent } from './import-activities-dialog/import-activities-dialog.component';
 import {
   ImportActivitiesDialogParams,
@@ -91,6 +96,12 @@ export class GfActivitiesPageComponent implements OnInit {
     // An import always writes to the own portfolio, hence it is not available
     // while the user impersonates a different user
     return this.hasPermissionToCreateActivity && !this.hasImpersonationId;
+  }
+
+  protected get hasPermissionToDividendHelp() {
+    return (
+      this.hasPermissionToImportActivities && this.hasPermissionToUpdateActivity
+    );
   }
 
   public ngOnInit() {
@@ -301,6 +312,45 @@ export class GfActivitiesPageComponent implements OnInit {
         activityTypes: ['DIVIDEND'],
         deviceType: this.deviceType,
         user: this.user
+      },
+      height: this.deviceType === 'mobile' ? '98dvh' : undefined,
+      panelClass: this.deviceType === 'mobile' ? 'gf-mobile-dialog' : undefined,
+      width: this.deviceType === 'mobile' ? '100vw' : '50rem'
+    });
+
+    dialogRef
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ withRefresh } = { withRefresh: false }) => {
+        if (withRefresh) {
+          this.userService
+            .get(true)
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe();
+
+          this.fetchActivities();
+
+          this.changeDetectorRef.markForCheck();
+        }
+      });
+  }
+
+  protected onDividendHelp() {
+    if (!this.presentationMode.allowMonetaryEditing()) {
+      return;
+    }
+
+    const dialogRef = this.dialog.open<
+      GfDividendHelpDialogComponent,
+      DividendHelpDialogParams,
+      DividendHelpDialogResult
+    >(GfDividendHelpDialogComponent, {
+      data: {
+        activityTypes: this.activityTypesFilter,
+        deviceType: this.deviceType,
+        draftsOnly: this.draftsOnly,
+        filters: this.getActivityFilters(),
+        range: this.getDateRange()
       },
       height: this.deviceType === 'mobile' ? '98dvh' : undefined,
       panelClass: this.deviceType === 'mobile' ? 'gf-mobile-dialog' : undefined,

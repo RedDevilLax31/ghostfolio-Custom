@@ -424,6 +424,8 @@ export const SYMBOL_MAXIMUM_LENGTH = 255;
 
 export const TAG_ID_DEMO = 'efa08cb3-9b9d-4974-ac68-db13a19c4874';
 export const TAG_ID_DRAFT = '0c077abd-eca2-4cbb-818c-6cefbf2d169a';
+export const TAG_ID_DIVIDEND_REINVESTMENT =
+  'f7f03c1a-0c2d-4c2b-b566-bdc22026b3c5';
 export const TAG_ID_EMERGENCY_FUND = '4452656d-9fa4-4bd0-ba38-70492e31d180';
 export const TAG_ID_EXCLUDE_FROM_ANALYSIS =
   'f2e868af-8333-459f-b161-cbc6544c24bd';
@@ -431,6 +433,7 @@ export const TAG_ID_EXCLUDE_FROM_ANALYSIS =
 export const TAG_IDS_SYSTEM = [
   TAG_ID_DEMO,
   TAG_ID_DRAFT,
+  TAG_ID_DIVIDEND_REINVESTMENT,
   TAG_ID_EMERGENCY_FUND,
   TAG_ID_EXCLUDE_FROM_ANALYSIS
 ];

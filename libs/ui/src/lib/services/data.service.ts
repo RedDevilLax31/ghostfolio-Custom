@@ -2,8 +2,11 @@ import {
   CreateAccessDto,
   CreateAccountBalanceDto,
   CreateAccountDto,
+  CreateDividendReinvestmentsDto,
   CreateOrderDto,
   CreatePlatformDto,
+  LinkDividendReinvestmentsDto,
+  CreateStockSplitDto,
   CreateTagDto,
   CreateUserDto,
   CreateWatchlistItemDto,
@@ -44,6 +47,8 @@ import {
   CreateStripeCheckoutSessionResponse,
   DataProviderHealthResponse,
   DeleteOrUpdateActivityResponse,
+  DividendReinvestmentReviewResponse,
+  DividendReinvestmentSubmitResponse,
   ExportResponse,
   Filter,
   ImportResponse,
@@ -275,6 +280,52 @@ export class DataService {
     );
   }
 
+  public reviewDividendReinvestments({
+    activityTypes,
+    draftsOnly,
+    filters,
+    range
+  }: {
+    activityTypes?: string[];
+    draftsOnly?: boolean;
+    filters?: Filter[];
+    range?: DateRange;
+  }) {
+    let params = this.buildFiltersAsQueryParams({ filters });
+
+    if (activityTypes?.length) {
+      params = params.append('activityTypes', activityTypes.join(','));
+    }
+
+    if (draftsOnly) {
+      params = params.append('draftsOnly', 'true');
+    }
+
+    if (range) {
+      params = params.append('range', range);
+    }
+
+    return this.http.post<DividendReinvestmentReviewResponse>(
+      '/api/v1/activities/dividend-reinvestments/review',
+      null,
+      { params }
+    );
+  }
+
+  public createDividendReinvestments(data: CreateDividendReinvestmentsDto) {
+    return this.http.post<DividendReinvestmentSubmitResponse>(
+      '/api/v1/activities/dividend-reinvestments/create',
+      data
+    );
+  }
+
+  public linkDividendReinvestments(data: LinkDividendReinvestmentsDto) {
+    return this.http.post<DividendReinvestmentSubmitResponse>(
+      '/api/v1/activities/dividend-reinvestments/link',
+      data
+    );
+  }
+
   public fetchActivityAssetOptions() {
     return this.http.get<ActivityAssetOption[]>('/api/v1/activities/assets');
   }
@@ -292,6 +343,15 @@ export class DataService {
           return activity;
         })
       );
+  }
+
+  public fetchDividendReinvestmentEstimate(dividendId: string) {
+    return this.http.get<{
+      hasDividendReinvestment: boolean;
+      priceDate?: string;
+      quantity?: number;
+      unitPrice?: number;
+    }>(`/api/v1/activities/${dividendId}/dividend-reinvestment-estimate`);
   }
 
   public fetchDividends({
@@ -899,6 +959,10 @@ export class DataService {
     return this.http.post<AccessResponse>('/api/v1/accesses', aAccess);
   }
 
+  public postStockSplit(aData: CreateStockSplitDto) {
+    return this.http.post<{ count: number }>('/api/v1/activities/split', aData);
+  }
+
   public postAccount(aAccount: CreateAccountDto) {
     return this.http.post<Account>('/api/v1/accounts', aAccount);
   }
@@ -918,6 +982,17 @@ export class DataService {
 
   public postActivity(aOrder: CreateOrderDto) {
     return this.http.post<CreateActivityResponse>('/api/v1/activities', aOrder);
+  }
+
+  public postDividendReinvestment(
+    dividendId: string,
+    activity: CreateOrderDto,
+    allowUnlinked: boolean
+  ) {
+    return this.http.post<CreateActivityResponse>(
+      `/api/v1/activities/${dividendId}/dividend-reinvestment`,
+      { ...activity, allowUnlinked }
+    );
   }
 
   public postAiActivities(file: File) {

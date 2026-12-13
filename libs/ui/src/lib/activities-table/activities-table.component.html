@@ -83,6 +83,14 @@
             </span>
           </button>
         }
+        @if (hasPermissionToDividendHelp) {
+          <button mat-menu-item (click)="onDividendHelp()">
+            <span class="align-items-center d-flex">
+              <ion-icon class="me-2" name="color-wand-outline" />
+              <span i18n>Dividend Help</span>
+            </span>
+          </button>
+        }
         @if (hasPermissionToExportActivities) {
           <button
             class="align-items-center d-flex"
@@ -584,6 +592,24 @@
             </a>
           }
           @if (hasPermissionToCreateActivity) {
+            @if (element.type === 'DIVIDEND' && element.id) {
+              <a
+                mat-menu-item
+                [routerLink]="
+                  activityDialogRouterLinks().get(element.id)?.reinvest
+                "
+              >
+                <span class="align-items-center d-flex">
+                  <ion-icon class="me-2" name="copy-outline" />
+                  <span i18n>Create reinvestment buy...</span>
+                </span>
+                @if (element.hasDividendReinvestment) {
+                  <span class="d-block text-warning" i18n
+                    >A linked reinvestment buy already exists.</span
+                  >
+                }
+              </a>
+            }
             <a
               mat-menu-item
               [routerLink]="activityDialogRouterLinks().get(element.id)?.clone"

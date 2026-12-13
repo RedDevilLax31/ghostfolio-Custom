@@ -5,6 +5,7 @@ import { NotificationService } from '@ghostfolio/ui/notifications';
 
 import { TestBed } from '@angular/core/testing';
 import '@angular/localize/init';
+import { MatTableDataSource } from '@angular/material/table';
 
 import { GfActivitiesTableComponent } from './activities-table.component';
 
@@ -12,6 +13,26 @@ jest.mock('@ionic/angular/standalone', () => ({ IonIcon: class {} }));
 jest.mock('ionicons', () => ({ addIcons: jest.fn() }));
 
 describe('GfActivitiesTableComponent', () => {
+  it('builds a reinvestment action route for activity rows', () => {
+    TestBed.configureTestingModule({
+      imports: [GfActivitiesTableComponent],
+      providers: [{ provide: NotificationService, useValue: {} }]
+    }).overrideComponent(GfActivitiesTableComponent, {
+      set: { template: '', imports: [] }
+    });
+
+    const fixture = TestBed.createComponent(GfActivitiesTableComponent);
+    fixture.componentRef.setInput(
+      'dataSource',
+      new MatTableDataSource([{ id: 'dividend-id' }])
+    );
+    expect(
+      fixture.componentInstance['activityDialogRouterLinks']().get(
+        'dividend-id'
+      )?.reinvest
+    ).toEqual(['/portfolio', 'activities', 'dividend-id', 'reinvest']);
+  });
+
   it('emits changes to the drafts-only toggle', () => {
     TestBed.configureTestingModule({
       imports: [GfActivitiesTableComponent],

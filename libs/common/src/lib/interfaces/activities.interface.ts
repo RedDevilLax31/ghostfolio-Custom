@@ -9,6 +9,7 @@ export interface Activity extends Order {
   importIndex?: number;
   feeInAssetProfileCurrency: number;
   feeInBaseCurrency: number;
+  hasDividendReinvestment?: boolean;
   tagIds?: string[];
   tags?: Tag[];
   unitPriceInAssetProfileCurrency: number;

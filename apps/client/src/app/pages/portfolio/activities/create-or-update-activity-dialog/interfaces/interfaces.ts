@@ -8,5 +8,10 @@ export interface CreateOrUpdateActivityDialogParams {
     id: string | null;
     unitPrice: number | null;
   };
+  reinvestment?: {
+    dividendId: string;
+    hasDividendReinvestment: boolean;
+    priceDate?: string;
+  };
   user: User;
 }

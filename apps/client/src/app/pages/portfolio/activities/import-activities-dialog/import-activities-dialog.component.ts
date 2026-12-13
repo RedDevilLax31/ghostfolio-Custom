@@ -10,7 +10,8 @@ import {
   AI_ACTIVITIES_FILE_MAXIMUM_SIZE,
   AI_MAX_ACTIVITIES,
   DEFAULT_DATE_RANGE,
-  TAG_ID_DRAFT
+  TAG_ID_DRAFT,
+  TAG_ID_DIVIDEND_REINVESTMENT
 } from '@ghostfolio/common/config';
 import {
   CreateAccountWithBalancesDto,
@@ -855,7 +856,19 @@ export class GfImportActivitiesDialogComponent {
           sourceRows
         });
         this.assetProfiles = assetProfiles;
-        this.tags = [{ id: TAG_ID_DRAFT, name: 'DRAFT' }];
+        this.tags = [
+          { id: TAG_ID_DRAFT, name: 'DRAFT' },
+          ...(activities.some(({ tags }) =>
+            tags?.some(({ id }) => id === TAG_ID_DIVIDEND_REINVESTMENT)
+          )
+            ? [
+                {
+                  id: TAG_ID_DIVIDEND_REINVESTMENT,
+                  name: 'Dividend Reinvestment'
+                }
+              ]
+            : [])
+        ];
         this.skippedRows = skippedRows;
         this.dataSource = new MatTableDataSource(activities.reverse());
         this.pageIndex = 0;

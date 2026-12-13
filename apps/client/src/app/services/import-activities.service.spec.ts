@@ -1,4 +1,7 @@
-import { TAG_ID_DRAFT } from '@ghostfolio/common/config';
+import {
+  TAG_ID_DRAFT,
+  TAG_ID_DIVIDEND_REINVESTMENT
+} from '@ghostfolio/common/config';
 import { Activity } from '@ghostfolio/common/interfaces';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -78,9 +81,10 @@ describe('ImportActivitiesService', () => {
       quantity: 3,
       unitPrice: 630.4,
       fee: expect.closeTo(0.3),
+      tags: [],
       updateAccountBalance: false
     });
-    expect(activities[3]).toMatchObject({ quantity: 0.854 });
+    expect(activities[3]).toMatchObject({ quantity: 0.854, tags: [] });
     expect(activities[4]).toMatchObject({
       symbol: 'JNJ',
       quantity: 10,
@@ -368,26 +372,140 @@ describe('ImportActivitiesService', () => {
     });
   });
 
+  it('skips symbol-less trades and imports settlement fund dividends at their amount', async () => {
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet(
+        [
+          ['Custom report created on: 04/24/2026.'],
+          [],
+          [
+            'Settlement date',
+            'Trade date',
+            'Symbol',
+            'Transaction type',
+            'Quantity',
+            'Price',
+            'Commission & fees**',
+            'Amount'
+          ],
+          [
+            '2/1/2021',
+            '1/28/2021',
+            '',
+            'Buy',
+            5,
+            '$14.6900',
+            'Free',
+            '-$73.4500'
+          ],
+          [
+            '2/5/2021',
+            '2/3/2021',
+            '',
+            'Sell',
+            -5,
+            '$9.4636',
+            'Free',
+            '$47.3131'
+          ],
+          [
+            '5/29/2020',
+            '5/29/2020',
+            'VMFXX',
+            'Dividend',
+            '',
+            '',
+            '',
+            '$0.2373'
+          ],
+          [
+            '5/29/2020',
+            '5/29/2020',
+            'VMFXX',
+            'Reinvestment',
+            '',
+            '',
+            '',
+            '-$0.2373'
+          ],
+          [
+            '5/8/2020',
+            new Date('2020-05-06T00:00:00Z'),
+            'BA',
+            'Buy',
+            3,
+            '$139.7810',
+            'Free',
+            '-$419.3430'
+          ]
+        ],
+        { cellDates: true }
+      ),
+      'Transaction History'
+    );
+    const buffer = XLSX.write(workbook, {
+      bookType: 'xlsx',
+      type: 'array',
+      cellDates: true
+    });
+    const importJson = jest
+      .spyOn(service, 'importJson')
+      .mockImplementation(async ({ activities }) => ({
+        activities: activities.map((_, index) => ({
+          id: `${index}`,
+          importIndex: index
+        })) as Activity[]
+      }));
+
+    const result = await service.importXlsx({
+      currency: 'USD',
+      file: { arrayBuffer: async () => buffer } as File,
+      isDryRun: true,
+      platformName: 'Vanguard',
+      selectedAccountId: 'account',
+      userAccounts: []
+    });
+
+    expect(importJson.mock.calls[0][0].activities).toMatchObject([
+      { symbol: 'VMFXX', type: 'DIVIDEND', quantity: 1, unitPrice: 0.2373 },
+      {
+        symbol: 'BA',
+        type: 'BUY',
+        quantity: 3,
+        unitPrice: 139.781,
+        date: expect.stringContaining('2020-05-06')
+      }
+    ]);
+    expect(result.skippedRowsData.map((row) => row['Import issue'])).toEqual([
+      'Missing symbol',
+      'Missing symbol',
+      'Missing quantity, price, or amount'
+    ]);
+  });
+
   it('imports paired Vanguard reinvestments as dividend and buy activities', async () => {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       workbook,
       XLSX.utils.json_to_sheet([
         {
-          'Trade date': '01/02/2024',
+          'Trade date': '03/31/2026',
           'Transaction type': 'Dividend',
-          Symbol: 'AAPL',
-          Amount: 100,
-          'Commission & fees**': 0.1,
+          Symbol: 'VBR',
+          Amount: 4.746,
+          'Commission & fees**': 0,
           Description: 'dividend'
         },
         {
-          'Trade date': '01/02/2024',
+          'Trade date': '03/31/2026',
           'Transaction type': 'Reinvestment',
-          Symbol: 'AAPL',
-          Amount: 100,
-          Quantity: 2,
-          'Commission & fees**': 0.25,
+          Symbol: 'VBR',
+          Amount: -4.746,
+          Price: 242.5206,
+          Quantity: 0.02,
+          'Commission & fees**': 0,
           Description: 'reinvestment'
         }
       ]),
@@ -422,15 +540,19 @@ describe('ImportActivitiesService', () => {
     expect(importedActivities[0]).toMatchObject({
       type: 'DIVIDEND',
       quantity: 1,
-      unitPrice: 100,
-      fee: 0.1
+      unitPrice: 4.746,
+      fee: 0
     });
     expect(importedActivities[1]).toMatchObject({
       type: 'BUY',
-      quantity: 2,
-      unitPrice: 50,
-      fee: 0.25
+      quantity: 0.02,
+      unitPrice: 237.3,
+      tags: [TAG_ID_DIVIDEND_REINVESTMENT],
+      fee: 0
     });
+    expect(importJson.mock.calls[0][0].tags).toEqual([
+      { id: TAG_ID_DIVIDEND_REINVESTMENT, name: 'Dividend Reinvestment' }
+    ]);
     expect(result.activities.map(({ importIndex }) => importIndex)).toEqual([
       1, 0
     ]);
@@ -488,8 +610,9 @@ describe('ImportActivitiesService', () => {
     expect(result.sourceRows).toHaveLength(2);
     expect(importJson.mock.calls[0][0].activities).toMatchObject([
       { type: 'DIVIDEND', quantity: 1, unitPrice: 100 },
-      { type: 'BUY', quantity: 1, unitPrice: 50 }
+      { type: 'BUY', quantity: 1, unitPrice: 50, tags: [] }
     ]);
+    expect(importJson.mock.calls[0][0].tags).toEqual([]);
   });
 
   it('exports skipped rows with their reason and escaped original values', () => {

@@ -1,5 +1,9 @@
 import { ImportActivitiesService } from '@ghostfolio/client/services/import-activities.service';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
+import {
+  TAG_ID_DIVIDEND_REINVESTMENT,
+  TAG_ID_DRAFT
+} from '@ghostfolio/common/config';
 import { Activity } from '@ghostfolio/common/interfaces';
 import { DataService } from '@ghostfolio/ui/services';
 
@@ -557,6 +561,49 @@ describe('GfImportActivitiesDialogComponent', () => {
 
     expect(importSelectedActivities).toHaveBeenCalledWith(
       expect.objectContaining({ tags: [] })
+    );
+  });
+
+  it('submits the Dividend Reinvestment tag from a Vanguard workbook preview', async () => {
+    component['accountForm'].controls.accountId.setValue('vanguard');
+    const activity = {
+      id: 'buy',
+      importIndex: 0,
+      tags: [
+        { id: TAG_ID_DIVIDEND_REINVESTMENT, name: 'Dividend Reinvestment' }
+      ]
+    } as Activity;
+    importXlsx.mockResolvedValueOnce({
+      activities: [activity],
+      assetProfiles: [],
+      relatedSourceRows: {},
+      skippedRows: 0,
+      skippedRowsData: [],
+      sourceRows: [{}]
+    });
+    importSelectedActivities.mockResolvedValueOnce({
+      activities: [activity],
+      skippedActivities: []
+    });
+
+    await component['handleFile']({
+      file: { name: 'transactions.xlsx' } as File,
+      stepper: { next: jest.fn() } as unknown as MatStepper
+    });
+    component['updateSelection']([activity]);
+    await component['onImportActivities']();
+
+    expect(importSelectedActivities).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activities: [activity],
+        tags: [
+          { id: TAG_ID_DRAFT, name: 'DRAFT' },
+          {
+            id: TAG_ID_DIVIDEND_REINVESTMENT,
+            name: 'Dividend Reinvestment'
+          }
+        ]
+      })
     );
   });
 

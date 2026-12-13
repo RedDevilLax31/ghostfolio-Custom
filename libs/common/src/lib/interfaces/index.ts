@@ -15,6 +15,12 @@ import type { BenchmarkProperty } from './benchmark-property.interface';
 import type { Benchmark } from './benchmark.interface';
 import type { Coupon } from './coupon.interface';
 import type { DataProviderInfo } from './data-provider-info.interface';
+import type {
+  DividendReinvestmentBuyCandidate,
+  DividendReinvestmentCandidate,
+  DividendReinvestmentReviewResponse,
+  DividendReinvestmentSubmitResponse
+} from './dividend-reinvestment.interface';
 import type { EnhancedAssetProfile } from './enhanced-asset-profile.interface';
 import type { EquityAwardHistory } from './equity-award-history.interface';
 import type { FilterGroup } from './filter-group.interface';
@@ -163,6 +169,10 @@ export {
   DataProviderResponse,
   DeleteOrUpdateActivityResponse,
   DividendsResponse,
+  DividendReinvestmentBuyCandidate,
+  DividendReinvestmentCandidate,
+  DividendReinvestmentReviewResponse,
+  DividendReinvestmentSubmitResponse,
   EnhancedAssetProfile,
   EquityAwardHistory,
   ExchangeRateResponse,

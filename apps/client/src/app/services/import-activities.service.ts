@@ -1,6 +1,7 @@
 import {
   NON_INVESTMENT_ACTIVITY_TYPES,
-  TAG_ID_DRAFT
+  TAG_ID_DRAFT,
+  TAG_ID_DIVIDEND_REINVESTMENT
 } from '@ghostfolio/common/config';
 import {
   CreateAccountWithBalancesDto,
@@ -242,6 +243,8 @@ export class ImportActivitiesService {
     >();
     const relatedSourceRows: Record<number, Record<string, unknown>[]> = {};
     const pairedReinvestmentIndexes = new Set<number>();
+    const pairedReinvestmentBuyRows = new WeakSet<Record<string, unknown>>();
+    const rowTagIds = new Map<SpreadsheetImportRow, string[]>();
     const preparedRows =
       platformName?.toLowerCase() === 'vanguard'
         ? rows.flatMap((row, index) => {
@@ -302,6 +305,7 @@ export class ImportActivitiesService {
                   Price: dividendAmount / quantity,
                   Quantity: quantity
                 };
+                pairedReinvestmentBuyRows.add(preparedBuyRow);
                 originalRows.set(preparedDividendRow, row);
                 originalRows.set(preparedBuyRow, reinvestment);
                 return [preparedDividendRow, preparedBuyRow];
@@ -344,6 +348,17 @@ export class ImportActivitiesService {
           ? 1
           : undefined);
 
+      if (
+        ['buy', 'sell', 'dividend'].includes(normalizedType) &&
+        !String(row.Symbol ?? '').trim()
+      ) {
+        skippedRowsData.push({
+          ...row,
+          'Import issue': 'Missing symbol'
+        });
+        return [];
+      }
+
       if (!quantity || (!price && !amount)) {
         skippedRowsData.push({
           ...row,
@@ -366,23 +381,37 @@ export class ImportActivitiesService {
       }
 
       sourceRows.push(originalRows.get(row) ?? row);
-      return [
-        {
-          Currency: currency,
-          Date: date,
-          Fee: this.parseSpreadsheetNumber(row['Commission & fees**']) ?? 0,
-          Quantity: quantity,
-          Symbol: row.Symbol ?? 'CASH',
-          Type: type,
-          UnitPrice: price ?? Math.abs(amount ?? 0)
-        }
-      ];
+      const supportedRow: SpreadsheetImportRow = {
+        Currency: currency,
+        Date: date,
+        Fee: this.parseSpreadsheetNumber(row['Commission & fees**']) ?? 0,
+        Quantity: quantity,
+        Symbol: String(row.Symbol ?? '').trim() || 'CASH',
+        Type: type,
+        UnitPrice: price ?? Math.abs(amount ?? 0)
+      };
+
+      if (pairedReinvestmentBuyRows.has(row)) {
+        rowTagIds.set(supportedRow, [TAG_ID_DIVIDEND_REINVESTMENT]);
+      }
+
+      return [supportedRow];
     });
 
     const result = await this.importSpreadsheetRows({
       isDryRun,
+      rowTagIds,
       selectedAccountId,
       supportedRows,
+      tags:
+        rowTagIds.size > 0
+          ? [
+              {
+                id: TAG_ID_DIVIDEND_REINVESTMENT,
+                name: 'Dividend Reinvestment'
+              }
+            ]
+          : [],
       userAccounts
     });
 
@@ -744,12 +773,13 @@ export class ImportActivitiesService {
     primary: unknown;
   }) {
     const value =
-      typeof primary === 'string' && primary.trim().length > 0
+      primary instanceof Date ||
+      (typeof primary === 'string' && primary.trim().length > 0)
         ? primary
         : fallback;
 
     if (value instanceof Date) {
-      return value.toISOString();
+      return value.toISOString().slice(0, 10);
     }
 
     if (typeof value === 'string') {
@@ -866,6 +896,10 @@ export class ImportActivitiesService {
     }
 
     if (typeof value === 'string') {
+      if (!value.trim()) {
+        return undefined;
+      }
+
       const parsed = Number(value.replace(/[$,]/g, ''));
 
       return isFinite(parsed) ? Math.abs(parsed) : undefined;

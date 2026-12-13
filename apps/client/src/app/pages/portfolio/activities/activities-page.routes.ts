@@ -6,7 +6,7 @@ import { Routes } from '@angular/router';
 import { GfActivitiesPageComponent } from './activities-page.component';
 import { GfActivityDialogHostComponent } from './activity-dialog-host/activity-dialog-host.component';
 
-const { clone, create, update } =
+const { clone, create, reinvest, update } =
   internalRoutes.portfolio.subRoutes.activities.subRoutes;
 
 export const routes: Routes = [
@@ -26,6 +26,12 @@ export const routes: Routes = [
             data: { mode: 'clone' },
             path: clone.path,
             title: clone.title
+          },
+          {
+            component: GfActivityDialogHostComponent,
+            data: { mode: 'reinvest' },
+            path: reinvest.path,
+            title: reinvest.title
           },
           {
             component: GfActivityDialogHostComponent,

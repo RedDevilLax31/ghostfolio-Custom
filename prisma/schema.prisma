@@ -236,30 +236,40 @@ model Plan401kEstimate {
 }
 
 model Order {
-  account         Account?      @relation(fields: [accountId, accountUserId], references: [id, userId])
-  accountId       String?
-  accountUserId   String?
-  comment         String?
-  createdAt       DateTime      @default(now())
-  currency        String?
-  date            DateTime
-  fee             Float
-  id              String        @id @default(uuid())
-  quantity        Float
-  symbolProfileId String
-  tags            Tag[]
-  type            Type
-  unitPrice       Float
-  updatedAt       DateTime      @updatedAt
-  user            User          @relation(fields: [userId], onDelete: Cascade, references: [id])
-  userId          String
-  SymbolProfile   SymbolProfile @relation(fields: [symbolProfileId], references: [id])
+  account                      Account?                  @relation(fields: [accountId, accountUserId], references: [id, userId])
+  accountId                    String?
+  accountUserId                String?
+  comment                      String?
+  createdAt                    DateTime                  @default(now())
+  currency                     String?
+  date                         DateTime
+  fee                          Float
+  id                           String                    @id @default(uuid())
+  quantity                     Float
+  symbolProfileId              String
+  tags                         Tag[]
+  type                         Type
+  unitPrice                    Float
+  updatedAt                    DateTime                  @updatedAt
+  user                         User                      @relation(fields: [userId], onDelete: Cascade, references: [id])
+  userId                       String
+  SymbolProfile                SymbolProfile             @relation(fields: [symbolProfileId], references: [id])
+  dividendReinvestmentDividend DividendReinvestmentLink? @relation("DividendReinvestmentDividend")
+  dividendReinvestmentBuy      DividendReinvestmentLink? @relation("DividendReinvestmentBuy")
 
   @@index([accountId])
   @@index([date])
   @@index([symbolProfileId, date])
   @@index([userId, date])
   @@index([userId, type, date])
+}
+
+model DividendReinvestmentLink {
+  createdAt          DateTime @default(now())
+  dividendActivityId String   @id
+  dividendActivity   Order    @relation("DividendReinvestmentDividend", fields: [dividendActivityId], references: [id], onDelete: Cascade)
+  buyActivityId      String   @unique
+  buyActivity        Order    @relation("DividendReinvestmentBuy", fields: [buyActivityId], references: [id], onDelete: Cascade)
 }
 
 model Platform {

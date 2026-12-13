@@ -518,6 +518,7 @@
     </mat-tab-group>
 
     @if (
+      (data.hasPermissionToCreateActivity && activitiesCount > 0) ||
       data.hasPermissionToAccessAdminControl ||
       (dataSource?.data.length > 0 &&
         data.hasPermissionToReportDataGlitch === true)
@@ -536,6 +537,13 @@
                   i18n
                   >Close Holding</span
                 >
+              </button>
+            }
+            @if (data.hasPermissionToCreateActivity && activitiesCount > 0) {
+              <button mat-stroked-button (click)="onStockSplit()">
+                <ion-icon class="me-1" name="git-branch-outline" /><span i18n
+                  >Stock Split</span
+                >...
               </button>
             }
             @if (

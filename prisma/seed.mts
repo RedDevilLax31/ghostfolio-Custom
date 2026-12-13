@@ -16,6 +16,10 @@ async function main() {
           name: 'DRAFT'
         },
         {
+          id: 'f7f03c1a-0c2d-4c2b-b566-bdc22026b3c5',
+          name: 'Dividend Reinvestment'
+        },
+        {
           id: '4452656d-9fa4-4bd0-ba38-70492e31d180',
           name: 'EMERGENCY_FUND'
         },

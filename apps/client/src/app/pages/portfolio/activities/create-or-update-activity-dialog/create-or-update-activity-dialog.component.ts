@@ -3,7 +3,8 @@ import { UserService } from '@ghostfolio/client/services/user/user.service';
 import {
   ASSET_CLASS_MAPPING,
   COMMENT_MAXIMUM_LENGTH,
-  DEFAULT_LOCALE
+  DEFAULT_LOCALE,
+  TAG_ID_DIVIDEND_REINVESTMENT
 } from '@ghostfolio/common/config';
 import { CreateOrderDto, UpdateOrderDto } from '@ghostfolio/common/dtos';
 import { getStringOrNull } from '@ghostfolio/common/helper';
@@ -22,6 +23,7 @@ import { GfSymbolAutocompleteComponent } from '@ghostfolio/ui/symbol-autocomplet
 import { GfTagsSelectorComponent } from '@ghostfolio/ui/tags-selector';
 import { GfValueComponent } from '@ghostfolio/ui/value';
 
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -101,6 +103,10 @@ export class GfCreateOrUpdateActivityDialogComponent {
   protected defaultLookupItems: LookupItem[] = [];
   protected hasPermissionToCreateOwnTag: boolean;
   protected isLoading = false;
+  protected isSubmitting = false;
+  protected reinvestmentError?: string;
+  protected reinvestmentAlreadyLinked = false;
+  protected reinvestmentTags: Tag[] = [];
   protected readonly isToday = isToday;
   protected readonly labelAccount = $localize`Account`;
   protected mode: 'create' | 'update';
@@ -128,6 +134,8 @@ export class GfCreateOrUpdateActivityDialogComponent {
   }
 
   public ngOnInit() {
+    this.reinvestmentAlreadyLinked =
+      this.data.reinvestment?.hasDividendReinvestment ?? false;
     this.currencyOfAssetProfile = this.data.activity?.assetProfile?.currency;
 
     // A tag created during an impersonation belongs to the authenticated user,
@@ -181,6 +189,11 @@ export class GfCreateOrUpdateActivityDialogComponent {
           name: translate(tag.name)
         };
       }) ?? [];
+    this.reinvestmentTags = this.data.reinvestment
+      ? (this.data.activity?.tags ?? [])
+          .filter(({ id }) => id === TAG_ID_DIVIDEND_REINVESTMENT)
+          .map((tag) => ({ ...tag, name: translate(tag.name) }))
+      : [];
 
     for (const type of Object.keys(ActivityType)) {
       this.typesTranslationMap[ActivityType[type]] = translate(
@@ -190,6 +203,7 @@ export class GfCreateOrUpdateActivityDialogComponent {
 
     this.activityForm = this.formBuilder.group({
       accountId: [
+        !this.data.reinvestment &&
         this.data.accounts.length === 1 &&
         !this.data.activity?.accountId &&
         this.mode === 'create'
@@ -226,16 +240,22 @@ export class GfCreateOrUpdateActivityDialogComponent {
         Validators.required
       ],
       tags: [
-        this.data.activity?.tags?.map(({ id, name }) => {
-          return {
-            id,
-            name: translate(name)
-          };
-        })
+        this.data.activity?.tags
+          ?.filter(
+            ({ id }) =>
+              !this.data.reinvestment || id !== TAG_ID_DIVIDEND_REINVESTMENT
+          )
+          .map(({ id, name }) => {
+            return {
+              id,
+              name: translate(name)
+            };
+          })
       ],
       type: [undefined, Validators.required], // Set after value changes subscription
       unitPrice: [this.data.activity?.unitPrice, Validators.required],
-      updateAccountBalance: [false]
+      updateAccountBalance: [false],
+      allowUnlinked: [false]
     });
 
     this.activityForm.valueChanges
@@ -363,8 +383,10 @@ export class GfCreateOrUpdateActivityDialogComponent {
               return id === this.activityForm.get('accountId')?.value;
             })?.currency ?? this.data.user.settings.baseCurrency;
 
-          this.activityForm.get('currency')?.setValue(currency);
-          this.activityForm.get('currencyOfUnitPrice')?.setValue(currency);
+          if (!this.data.reinvestment) {
+            this.activityForm.get('currency')?.setValue(currency);
+            this.activityForm.get('currencyOfUnitPrice')?.setValue(currency);
+          }
 
           this.activityForm
             .get('dataSource')
@@ -441,6 +463,9 @@ export class GfCreateOrUpdateActivityDialogComponent {
       this.activityForm.get('searchSymbol')?.disable();
       this.activityForm.get('type')?.disable();
     }
+    if (this.data.reinvestment) {
+      this.activityForm.get('type')?.disable();
+    }
 
     if (this.data.activity?.assetProfile?.symbol) {
       this.dataService
@@ -477,6 +502,23 @@ export class GfCreateOrUpdateActivityDialogComponent {
   }
 
   protected async onSubmit() {
+    if (this.isSubmitting) {
+      return;
+    }
+    if (
+      this.data.reinvestment &&
+      this.reinvestmentAlreadyLinked &&
+      !this.activityForm.get('allowUnlinked')?.value
+    ) {
+      this.reinvestmentError = $localize`Confirm that you want to create an additional unlinked buy.`;
+      this.changeDetectorRef.markForCheck();
+      return;
+    }
+    if (this.data.reinvestment) {
+      this.isSubmitting = true;
+      this.dialogRef.disableClose = true;
+      this.reinvestmentError = undefined;
+    }
     const isAssetClassApplicable =
       this.activityForm.get('type')?.value === 'VALUABLE' ||
       this.mode === 'update';
@@ -530,7 +572,44 @@ export class GfCreateOrUpdateActivityDialogComponent {
           object: activity
         });
 
-        this.dialogRef.close(activity);
+        if (this.data.reinvestment) {
+          this.dataService
+            .postDividendReinvestment(
+              this.data.reinvestment.dividendId,
+              activity,
+              this.activityForm.get('allowUnlinked')?.value
+            )
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+              next: () => this.dialogRef.close({ reinvestmentSaved: true }),
+              error: (error: unknown) => {
+                this.isSubmitting = false;
+                this.dialogRef.disableClose = false;
+                const body: unknown =
+                  error instanceof HttpErrorResponse ? error.error : undefined;
+                if (
+                  body &&
+                  typeof body === 'object' &&
+                  'code' in body &&
+                  body.code === 'REINVESTMENT_ALREADY_LINKED'
+                ) {
+                  this.reinvestmentAlreadyLinked = true;
+                  this.activityForm.get('allowUnlinked')?.setValue(false);
+                }
+                const message =
+                  body && typeof body === 'object' && 'message' in body
+                    ? body.message
+                    : undefined;
+                this.reinvestmentError =
+                  typeof message === 'string'
+                    ? message
+                    : $localize`Could not create the reinvestment buy. Please try again.`;
+                this.changeDetectorRef.markForCheck();
+              }
+            });
+        } else {
+          this.dialogRef.close(activity);
+        }
       } else {
         const activityId = this.data.activity?.id;
 
@@ -550,6 +629,11 @@ export class GfCreateOrUpdateActivityDialogComponent {
         this.dialogRef.close(activity);
       }
     } catch (error) {
+      if (this.data.reinvestment) {
+        this.isSubmitting = false;
+        this.dialogRef.disableClose = false;
+        this.changeDetectorRef.markForCheck();
+      }
       console.error(error);
     }
   }
@@ -562,6 +646,7 @@ export class GfCreateOrUpdateActivityDialogComponent {
     const type = this.activityForm.get('type')?.value;
 
     const isEligible =
+      !this.data.reinvestment &&
       !!accountId &&
       isToday(date) &&
       !['LIABILITY', 'VALUABLE'].includes(type) &&

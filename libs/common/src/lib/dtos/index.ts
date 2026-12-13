@@ -9,8 +9,11 @@ import { CreateAccountDto } from './create-account.dto';
 import { CreateAssetProfileSplitDto } from './create-asset-profile-split.dto';
 import { CreateAssetProfileWithMarketDataDto } from './create-asset-profile-with-market-data.dto';
 import { CreateAssetProfileDto } from './create-asset-profile.dto';
+import { CreateDividendReinvestmentActivityDto } from './create-dividend-reinvestment-activity.dto';
+import { CreateDividendReinvestmentsDto } from './create-dividend-reinvestments.dto';
 import { CreateOrderDto } from './create-order.dto';
 import { CreatePlatformDto } from './create-platform.dto';
+import { CreateStockSplitDto } from './create-stock-split.dto';
 import { CreateTagDto } from './create-tag.dto';
 import { CreateUserDto } from './create-user.dto';
 import { CreateWatchlistItemDto } from './create-watchlist-item.dto';
@@ -22,6 +25,7 @@ import {
   EquityAwardVestingDto
 } from './equity-award.dto';
 import { HoldingDto } from './holding.dto';
+import { LinkDividendReinvestmentsDto } from './link-dividend-reinvestments.dto';
 import { MergeAssetProfileDto } from './merge-asset-profile.dto';
 import { ScraperConfigurationDto } from './scraper-configuration.dto';
 import { SectorDto } from './sector.dto';
@@ -51,11 +55,15 @@ export {
   CreateAssetProfileDto,
   CreateAssetProfileSplitDto,
   CreateAssetProfileWithMarketDataDto,
+  CreateDividendReinvestmentActivityDto,
   CreateOrderDto,
   CreatePlatformDto,
+  CreateStockSplitDto,
   CreateTagDto,
   CreateUserDto,
   CreateWatchlistItemDto,
+  CreateDividendReinvestmentsDto,
+  LinkDividendReinvestmentsDto,
   DeleteOwnUserDto,
   EquityAwardAdjustmentDto,
   EquityAwardBackupDto,

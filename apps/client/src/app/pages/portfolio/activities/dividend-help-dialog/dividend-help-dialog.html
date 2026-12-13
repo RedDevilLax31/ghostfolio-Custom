@@ -1,0 +1,178 @@
+<gf-dialog-header
+  [deviceType]="data.deviceType"
+  [title]="dialogTitle"
+  (closeButtonClicked)="onCancel()"
+/>
+
+<div class="flex-grow-1" mat-dialog-content>
+  @if (isLoading) {
+    <div class="align-items-center d-flex justify-content-center p-5">
+      <mat-spinner [diameter]="32" />
+    </div>
+  } @else if (errorMessage) {
+    <div class="alert alert-danger" role="alert">
+      {{ errorMessage }}
+    </div>
+    <button mat-stroked-button (click)="onRetry()">
+      <span i18n>Try again</span>
+    </button>
+  } @else if (activities.length === 0) {
+    <p class="text-body-secondary" i18n>
+      No dividends match the current Activities filters.
+    </p>
+  } @else {
+    <p class="text-body-secondary" i18n>
+      Buys are matched across all activity filters using the same account,
+      holding, currency, UTC date, and payout. New buys are drafts and do not
+      change account cash balances.
+    </p>
+
+    <mat-checkbox
+      class="mb-2"
+      [checked]="areAllEligibleSelected"
+      [indeterminate]="areSomeEligibleSelected"
+      (change)="onSelectAll($event.checked)"
+    >
+      <span i18n>Select all eligible dividends ({{ eligibleCount }})</span>
+    </mat-checkbox>
+
+    @for (activity of activities; track activity.id) {
+      <section class="border rounded mb-2 p-3">
+        <div class="align-items-start d-flex">
+          <mat-checkbox
+            class="me-2"
+            [checked]="selectedDividendIds.has(activity.id)"
+            [disabled]="
+              activity.status === 'LINKED' ||
+              (activity.status === 'AMBIGUOUS' &&
+                activity.matchingBuys.length === 1 &&
+                activity.matchingBuys[0].isLinkedToOtherDividend)
+            "
+            (change)="onSelectDividend(activity, $event.checked)"
+          />
+          <div class="flex-grow-1">
+            <div class="align-items-start d-flex justify-content-between">
+              <strong>{{ activity.name }} ({{ activity.symbol }})</strong>
+              @switch (activity.status) {
+                @case ('LINKED') {
+                  <span class="badge text-bg-success" i18n
+                    >Reinvestment found</span
+                  >
+                }
+                @case ('AMBIGUOUS') {
+                  <span class="badge text-bg-warning" i18n>Review needed</span>
+                }
+                @default {
+                  @if (selectedDividendIds.has(activity.id)) {
+                    <span class="badge text-bg-secondary" i18n
+                      >Draft selected</span
+                    >
+                  } @else {
+                    <span class="badge text-bg-secondary" i18n>Ready</span>
+                  }
+                }
+              }
+            </div>
+            <div class="text-body-secondary">
+              {{ activity.date | date: 'mediumDate' : 'UTC' }} ·
+              {{ activity.payout | number: '1.2-2' }} {{ activity.currency }}
+              @if (activity.accountName) {
+                · {{ activity.accountName }}
+              }
+            </div>
+
+            @if (activity.status === 'LINKED') {
+              @for (buy of activity.matchingBuys; track buy.id) {
+                <p class="mb-0 mt-2" i18n>
+                  Matched buy: {{ buy.date | date: 'mediumDate' : 'UTC' }},
+                  {{ buy.quantity | number: '1.0-6' }} ×
+                  {{ buy.unitPrice | number: '1.2-4' }} {{ buy.currency }}
+                </p>
+              }
+            } @else if (activity.status === 'AMBIGUOUS') {
+              <p class="mb-1 mt-2 text-body-secondary" i18n>
+                Choose an existing buy to tag it, or select this dividend to
+                create a new draft.
+              </p>
+              @if (
+                activity.matchingBuys.length === 1 &&
+                activity.matchingBuys[0].isLinkedToOtherDividend
+              ) {
+                <p class="mb-1 text-warning" i18n>
+                  This matching buy is already linked to another dividend.
+                </p>
+              }
+              <mat-radio-group
+                class="d-flex flex-column"
+                [value]="selectedBuyByDividendId.get(activity.id) ?? null"
+                (change)="onSelectBuy(activity.id, $event.value)"
+              >
+                @for (buy of activity.matchingBuys; track buy.id) {
+                  <mat-radio-button
+                    [disabled]="buy.isLinkedToOtherDividend"
+                    [value]="buy.id"
+                  >
+                    {{ buy.date | date: 'mediumDate' : 'UTC' }},
+                    {{ buy.quantity | number: '1.0-6' }} ×
+                    {{ buy.unitPrice | number: '1.2-4' }} +
+                    {{ buy.fee | number: '1.2-2' }}
+                    {{ buy.currency }}
+                    @if (buy.isLinkedToOtherDividend) {
+                      <span class="text-body-secondary" i18n
+                        >(already linked)</span
+                      >
+                    }
+                  </mat-radio-button>
+                }
+              </mat-radio-group>
+            }
+
+            @if (
+              activity.status !== 'LINKED' &&
+              activity.priceEstimate !== undefined &&
+              activity.priceDate
+            ) {
+              <p class="mb-0 mt-2 text-body-secondary" i18n>
+                If creating a draft: estimated quantity
+                {{ activity.quantityEstimate | number: '1.0-6' }}
+                at {{ activity.priceEstimate | number: '1.2-4' }}
+                {{ activity.currency }}
+                per share using the historical price from
+                {{ activity.priceDate | date: 'mediumDate' : 'UTC' }}. This is
+                an estimate.
+              </p>
+            } @else if (activity.status !== 'LINKED') {
+              <p class="mb-0 mt-2 text-body-secondary" i18n>
+                If creating a draft, no usable price was found within seven days
+                before this dividend. It will have zero quantity and price and
+                request manual correction.
+              </p>
+            }
+          </div>
+        </div>
+      </section>
+    }
+  }
+</div>
+
+<div class="d-flex justify-content-end px-3 pb-3" mat-dialog-actions>
+  <button mat-button (click)="onCancel()">
+    <span i18n>Cancel</span>
+  </button>
+  <button
+    color="primary"
+    mat-flat-button
+    [disabled]="isLoading || isSubmitting || selectedCount === 0"
+    (click)="onSubmit()"
+  >
+    @if (isSubmitting) {
+      <mat-spinner class="d-inline-block me-2" [diameter]="18" />
+    }
+    <span i18n>Create or tag selected ({{ selectedCount }})</span>
+  </button>
+</div>
+
+<gf-dialog-footer
+  [deviceType]="data.deviceType"
+  (closeButtonClicked)="onCancel()"
+/>

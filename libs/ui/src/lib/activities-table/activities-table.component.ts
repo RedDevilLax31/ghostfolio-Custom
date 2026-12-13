@@ -120,6 +120,7 @@ export class GfActivitiesTableComponent<
   @Input() public hasPermissionToFilterDrafts = false;
   @Input() public hasPermissionToFilterByType?: boolean = false;
   @Input() public hasPermissionToImportActivities: boolean;
+  @Input() public hasPermissionToDividendHelp = false;
   @Input() public hasPermissionToOpenDetails = true;
   @Input() public hasPermissionToUpdateActivity: boolean;
   @Input() public locale?: string = getLocale();
@@ -143,6 +144,7 @@ export class GfActivitiesTableComponent<
   @Output() exportDrafts = new EventEmitter<string[]>();
   @Output() import = new EventEmitter<void>();
   @Output() importDividends = new EventEmitter<AssetProfileIdentifier>();
+  @Output() dividendHelp = new EventEmitter<void>();
   @Output() pageChanged = new EventEmitter<PageEvent>();
   @Output() selectedActivities = new EventEmitter<T[]>();
   @Output() sortChanged = new EventEmitter<Sort>();
@@ -169,18 +171,19 @@ export class GfActivitiesTableComponent<
   public readonly showNameColumn = input(true);
 
   protected readonly activityDialogRouterLinks = computed(() => {
-    const { clone, update } =
+    const { clone, reinvest, update } =
       internalRoutes.portfolio.subRoutes.activities.subRoutes;
 
     const routerLinks = new Map<
       string,
-      { clone: string[]; update: string[] }
+      { clone: string[]; reinvest: string[]; update: string[] }
     >();
 
     for (const activity of this.dataSource()?.data ?? []) {
       if (activity.id) {
         routerLinks.set(activity.id, {
           clone: clone.routerLink(activity.id),
+          reinvest: reinvest.routerLink(activity.id),
           update: update.routerLink(activity.id)
         });
       }
@@ -414,6 +417,10 @@ export class GfActivitiesTableComponent<
 
   public onImportDividends() {
     this.importDividends.emit();
+  }
+
+  public onDividendHelp() {
+    this.dividendHelp.emit();
   }
 
   public onOpenComment(aComment: string) {

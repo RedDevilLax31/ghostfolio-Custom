@@ -1,3 +1,5 @@
+import { TAG_ID_DIVIDEND_REINVESTMENT } from '@ghostfolio/common/config';
+
 import { isPlan401kCsv, preparePlan401kImport } from './plan-401k-import';
 
 jest.mock('uuid', () => {
@@ -144,9 +146,8 @@ describe('401(k) CSV preparation', () => {
         '2024-01-02'
       ]);
       expect(result.sourceRows[0]).toEqual(result.sourceRows[1]);
-      expect(result.activities.every(({ tags }) => tags?.length === 0)).toBe(
-        true
-      );
+      expect(result.activities[0].tags).toEqual([]);
+      expect(result.activities[1].tags).toEqual([TAG_ID_DIVIDEND_REINVESTMENT]);
       expect(result.tags).toEqual([]);
       expect(result.activities[0].comment).toContain(`activity: ${type}`);
     }
@@ -207,7 +208,7 @@ describe('401(k) CSV preparation', () => {
     ]);
   });
 
-  it('only assigns contribution tags to contribution rows', () => {
+  it('tags contribution rows and purchases created from dividend rows', () => {
     const result = prepare(
       '01-01-2024,01-01-2024,Pre-tax Contributions,Plan,Pre-tax Contributions,Fund,10,10,1\n' +
         '01-02-2024,01-02-2024,Fund Transfers,Plan,Pre-tax Contributions,Fund,-10,10,-1\n' +
@@ -217,7 +218,7 @@ describe('401(k) CSV preparation', () => {
       ['employee'],
       [],
       [],
-      []
+      [TAG_ID_DIVIDEND_REINVESTMENT]
     ]);
     expect(
       result.activities.every(({ comment }) =>

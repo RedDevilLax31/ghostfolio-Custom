@@ -194,6 +194,13 @@ export const internalRoutes = {
             routerLink: ['/portfolio', 'activities', 'create'],
             title: $localize`Add Activity`
           },
+          reinvest: {
+            path: 'reinvest',
+            routerLink: (activityId: string) => {
+              return ['/portfolio', 'activities', activityId, 'reinvest'];
+            },
+            title: $localize`Reinvest Dividend`
+          },
           update: {
             path: 'update',
             routerLink: (aActivityId: string) => {

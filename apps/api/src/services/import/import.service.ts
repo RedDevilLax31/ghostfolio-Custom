@@ -240,6 +240,7 @@ export class ImportService {
             feeInAssetProfileCurrency: 0,
             feeInBaseCurrency: 0,
             id: assetProfile.id,
+            personalContribution: null,
             symbolProfileId: assetProfile.id,
             type: 'DIVIDEND',
             unitPrice: marketPrice,
@@ -1498,6 +1499,7 @@ export class ImportService {
         const date = activity.date;
         const error = activity.error;
         const fee = activity.fee;
+        const personalContribution = activity.personalContribution;
         const quantity = activity.quantity;
         const tagIds = activity.tagIds ?? [];
         const type = activity.type;
@@ -1541,6 +1543,7 @@ export class ImportService {
             currency,
             date,
             fee,
+            personalContribution,
             quantity,
             type,
             unitPrice,
@@ -1573,6 +1576,7 @@ export class ImportService {
             currency,
             date,
             fee,
+            personalContribution,
             quantity,
             type,
             unitPrice,
@@ -2074,6 +2078,7 @@ export class ImportService {
         dataSource,
         date: dateString,
         fee,
+        personalContribution,
         quantity,
         symbol,
         tags,
@@ -2110,6 +2115,7 @@ export class ImportService {
           date,
           error,
           fee,
+          personalContribution,
           quantity,
           type,
           unitPrice,

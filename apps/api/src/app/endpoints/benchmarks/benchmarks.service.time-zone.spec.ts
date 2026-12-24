@@ -3,6 +3,7 @@
  * @jest-environment-options {"timeZone": "America/New_York"}
  */
 import { PortfolioService } from '@ghostfolio/api/app/portfolio/portfolio.service';
+import { ActivitiesService } from '@ghostfolio/api/services/activities/activities.service';
 import { BenchmarkService } from '@ghostfolio/api/services/benchmark/benchmark.service';
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
@@ -15,12 +16,17 @@ import { BenchmarksService } from './benchmarks.service';
 
 describe('BenchmarksService in a time zone behind UTC', () => {
   let benchmarksService: BenchmarksService;
+  let toCurrencyAtDate: jest.Mock;
+  let getBenchmarkTrades: jest.Mock;
 
   beforeEach(() => {
+    toCurrencyAtDate = jest.fn().mockImplementation((value) => value);
+    getBenchmarkTrades = jest.fn().mockResolvedValue([]);
     benchmarksService = new BenchmarksService(
       new BenchmarkService(null, null, null, null, null, null),
       {
-        getExchangeRatesByCurrency: jest.fn().mockResolvedValue({})
+        getExchangeRatesByCurrency: jest.fn().mockResolvedValue({}),
+        toCurrencyAtDate
       } as unknown as ExchangeRateDataService,
       {
         getRange: jest.fn().mockResolvedValue([]),
@@ -32,21 +38,27 @@ describe('BenchmarksService in a time zone behind UTC', () => {
       } as unknown as MarketDataService,
       {
         getPerformance: jest.fn().mockResolvedValue({
-          chart: [{ date: '2010-07-18' }, { date: '2010-07-19' }]
+          chart: [
+            { date: '2010-07-18', valueWithCurrencyEffect: 100 },
+            { date: '2010-07-19' }
+          ]
         })
       } as unknown as PortfolioService,
       {
         get: jest.fn().mockResolvedValue({ currency: 'USD', marketPrice: 200 })
-      } as unknown as SymbolService
+      } as unknown as SymbolService,
+      { getBenchmarkTrades } as unknown as ActivitiesService
     );
   });
 
   describe('getMarketDataForUser', () => {
     const getMarketDataForUser = ({
-      endDate = parseDate('2010-07-19')
-    }: { endDate?: Date } = {}) => {
+      endDate = parseDate('2010-07-19'),
+      includeValues = false
+    }: { endDate?: Date; includeValues?: boolean } = {}) => {
       return benchmarksService.getMarketDataForUser({
         endDate,
+        includeValues,
         dataSource: DataSource.COINGECKO,
         dateRange: 'max',
         startDate: parseDate('2010-07-18'),
@@ -75,6 +87,29 @@ describe('BenchmarksService in a time zone behind UTC', () => {
           { date: '2010-07-20', value: 300 }
         ]
       });
+    });
+
+    it('converts a UTC trade using its calendar date', async () => {
+      getBenchmarkTrades.mockResolvedValue([
+        {
+          date: new Date('2010-07-19T00:00:00.000Z'),
+          type: 'BUY',
+          quantity: 1,
+          unitPrice: 10,
+          fee: 0,
+          currency: 'EUR'
+        }
+      ]);
+
+      await getMarketDataForUser({ includeValues: true });
+
+      expect(toCurrencyAtDate).toHaveBeenCalledWith(
+        1,
+        'EUR',
+        'USD',
+        parseDate('2010-07-19'),
+        { requireHistoricalRate: true }
+      );
     });
   });
 });

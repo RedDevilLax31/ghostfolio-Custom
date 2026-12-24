@@ -19,6 +19,56 @@ jest.mock('@ghostfolio/client/services/user/user.service', () => ({
 }));
 
 describe('reinvestment buy form', () => {
+  it.each([0, null])(
+    'preserves a %s personal contribution when editing an activity',
+    async (personalContribution) => {
+      const close = jest.fn();
+      TestBed.configureTestingModule({
+        imports: [GfCreateOrUpdateActivityDialogComponent],
+        providers: [
+          {
+            provide: MAT_DIALOG_DATA,
+            useValue: { activity: { id: 'buy-id' } }
+          },
+          { provide: MatDialogRef, useValue: { close } },
+          { provide: DataService, useValue: {} },
+          { provide: UserService, useValue: {} },
+          { provide: ImpersonationStorageService, useValue: {} }
+        ]
+      }).overrideComponent(GfCreateOrUpdateActivityDialogComponent, {
+        set: { imports: [], template: '' }
+      });
+
+      const component = TestBed.createComponent(
+        GfCreateOrUpdateActivityDialogComponent
+      ).componentInstance;
+      component['mode'] = 'update';
+      component['activityForm'] = TestBed.inject(FormBuilder).group({
+        accountId: ['account-id'],
+        assetClass: [null],
+        assetSubClass: [null],
+        comment: [null],
+        currency: ['USD'],
+        currencyOfUnitPrice: ['USD'],
+        dataSource: ['YAHOO'],
+        date: ['2024-01-02T00:00:00.000Z'],
+        fee: [0],
+        name: ['Apple'],
+        personalContribution: [personalContribution],
+        quantity: [2],
+        searchSymbol: [{ symbol: 'AAPL' }],
+        tags: [[]],
+        type: ['BUY'],
+        unitPrice: [50]
+      });
+
+      await component['onSubmit']();
+      expect(close).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'buy-id', personalContribution })
+      );
+    }
+  );
+
   it('keeps the dividend account and displays the reinvestment tag as read-only', () => {
     TestBed.configureTestingModule({
       imports: [GfCreateOrUpdateActivityDialogComponent],
@@ -38,6 +88,7 @@ describe('reinvestment buy form', () => {
               date: new Date('2024-01-02T00:00:00.000Z'),
               fee: 0,
               id: null,
+              personalContribution: 0,
               quantity: 2,
               tags: [
                 {
@@ -85,10 +136,21 @@ describe('reinvestment buy form', () => {
     component.ngOnInit();
     expect(component['activityForm'].get('accountId')?.value).toBeNull();
     expect(component['activityForm'].get('type')?.disabled).toBe(true);
+    expect(component['activityForm'].get('personalContribution')?.value).toBe(
+      0
+    );
     expect(component['activityForm'].get('tags')?.value).toEqual([]);
     expect(component['reinvestmentTags']).toEqual([
       expect.objectContaining({ id: TAG_ID_DIVIDEND_REINVESTMENT })
     ]);
+    component['activityForm'].get('personalContribution')?.setValue(-1);
+    component['activityForm'].get('type')?.setValue('SELL');
+    expect(
+      component['activityForm'].get('personalContribution')?.value
+    ).toBeNull();
+    expect(component['activityForm'].get('personalContribution')?.valid).toBe(
+      true
+    );
   });
 
   it('requires confirmation after a competing link and keeps the entered values', async () => {
@@ -144,6 +206,7 @@ describe('reinvestment buy form', () => {
       date: ['2024-01-02T00:00:00.000Z'],
       fee: [0],
       name: ['Apple'],
+      personalContribution: [0],
       quantity: [2],
       searchSymbol: [{ symbol: 'AAPL' }],
       tags: [[{ id: TAG_ID_DIVIDEND_REINVESTMENT }]],
@@ -166,7 +229,12 @@ describe('reinvestment buy form', () => {
     await component['onSubmit']();
     expect(postDividendReinvestment).toHaveBeenLastCalledWith(
       'dividend-id',
-      expect.objectContaining({ quantity: 2, type: 'BUY', unitPrice: 50 }),
+      expect.objectContaining({
+        personalContribution: 0,
+        quantity: 2,
+        type: 'BUY',
+        unitPrice: 50
+      }),
       true
     );
     expect(close).toHaveBeenCalledWith({ reinvestmentSaved: true });

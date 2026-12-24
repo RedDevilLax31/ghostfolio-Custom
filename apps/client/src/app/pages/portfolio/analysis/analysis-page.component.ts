@@ -10,6 +10,7 @@ import { canOpenHoldingDetail } from '@ghostfolio/common/helper';
 import {
   InvestmentItem,
   LineChartItem,
+  NullableLineChartItem,
   PortfolioInvestmentsResponse,
   PortfolioPerformance,
   PortfolioPosition,
@@ -83,6 +84,8 @@ import { forkJoin } from 'rxjs';
 export class GfAnalysisPageComponent implements OnInit {
   protected benchmark?: Partial<SymbolProfile>;
   protected benchmarkDataItems: LineChartItem[] = [];
+  protected benchmarkGainDataItems?: NullableLineChartItem[];
+  protected benchmarkValueDataItems?: NullableLineChartItem[];
   protected readonly benchmarks: Partial<SymbolProfile>[];
   protected bottom3: PortfolioPosition[];
   protected dividendsByGroup: InvestmentItem[] = [];
@@ -107,6 +110,8 @@ export class GfAnalysisPageComponent implements OnInit {
   protected readonly PerformanceCalculationType = PerformanceCalculationType;
   protected performanceDataItems: LineChartItem[] = [];
   protected performanceDataItemsInPercentage: LineChartItem[] = [];
+  protected performanceGainDataItems: LineChartItem[] = [];
+  protected performanceValueDataItems: LineChartItem[] = [];
   protected performancePercentagesByYear: InvestmentItem[] = [];
   protected readonly performanceTimelineDataLabel = $localize`Net Performance`;
   protected readonly portfolioEvolutionDataLabel = $localize`Invested Capital`;
@@ -123,6 +128,8 @@ export class GfAnalysisPageComponent implements OnInit {
     () => this.deviceDetectorService.deviceInfo().deviceType
   );
   private dateOfFirstActivity: Date;
+  private benchmarkRequestId = 0;
+  private performanceRequestId = 0;
 
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
   private readonly clipboard = inject(Clipboard);
@@ -366,6 +373,12 @@ export class GfAnalysisPageComponent implements OnInit {
   }
 
   private update() {
+    const requestId = ++this.performanceRequestId;
+    this.benchmarkRequestId++;
+    this.benchmarkGainDataItems = undefined;
+    this.benchmarkValueDataItems = undefined;
+    this.performanceGainDataItems = [];
+    this.performanceValueDataItems = [];
     this.isLoadingInvestmentChart = true;
 
     this.dataService
@@ -375,21 +388,48 @@ export class GfAnalysisPageComponent implements OnInit {
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(({ chart, dateOfFirstActivity, performance }) => {
+        if (requestId !== this.performanceRequestId) {
+          return;
+        }
+
         this.dateOfFirstActivity = dateOfFirstActivity ?? new Date();
 
         this.investments = [];
         this.performance = performance;
         this.performanceDataItems = [];
         this.performanceDataItemsInPercentage = [];
+        this.performanceGainDataItems = [];
+        this.performanceValueDataItems = [];
 
         for (const {
           date,
           dividendInPercentageWithCurrencyEffect,
           netPerformanceInPercentageWithCurrencyEffect,
+          netPerformanceWithCurrencyEffect,
           totalInvestmentValueWithCurrencyEffect,
           valueInPercentage,
           valueWithCurrencyEffect
         } of chart ?? []) {
+          if (
+            typeof valueWithCurrencyEffect === 'number' &&
+            Number.isFinite(valueWithCurrencyEffect)
+          ) {
+            this.performanceValueDataItems.push({
+              date,
+              value: valueWithCurrencyEffect
+            });
+          }
+
+          if (
+            typeof netPerformanceWithCurrencyEffect === 'number' &&
+            Number.isFinite(netPerformanceWithCurrencyEffect)
+          ) {
+            this.performanceGainDataItems.push({
+              date,
+              value: netPerformanceWithCurrencyEffect
+            });
+          }
+
           if (totalInvestmentValueWithCurrencyEffect !== undefined) {
             this.investments.push({
               date,
@@ -484,7 +524,11 @@ export class GfAnalysisPageComponent implements OnInit {
   }
 
   private updateBenchmarkDataItems() {
+    const requestId = ++this.benchmarkRequestId;
     this.benchmarkDataItems = [];
+    this.benchmarkGainDataItems = undefined;
+    this.benchmarkValueDataItems = undefined;
+    this.isLoadingBenchmarkComparator = false;
 
     if (this.user.settings.benchmark) {
       const { dataSource, symbol } =
@@ -504,7 +548,13 @@ export class GfAnalysisPageComponent implements OnInit {
             startDate: this.dateOfFirstActivity
           })
           .pipe(takeUntilDestroyed(this.destroyRef))
-          .subscribe(({ marketData }) => {
+          .subscribe(({ hypotheticalGain, hypotheticalValue, marketData }) => {
+            if (requestId !== this.benchmarkRequestId) {
+              return;
+            }
+
+            this.benchmarkGainDataItems = hypotheticalGain;
+            this.benchmarkValueDataItems = hypotheticalValue;
             this.benchmarkDataItems = marketData.map(({ date, value }) => {
               return {
                 date,

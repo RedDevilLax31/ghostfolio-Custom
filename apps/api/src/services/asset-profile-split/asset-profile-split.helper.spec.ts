@@ -13,7 +13,10 @@ import { adjustActivityBySplits } from './asset-profile-split.helper';
 
 describe('adjustActivityBySplits', () => {
   it('adjusts quantity and prices using the cumulative split factor', () => {
-    const activity = createActivity('2020-01-01');
+    const activity = {
+      ...createActivity('2020-01-01'),
+      personalContribution: 125
+    };
     const splits = [
       createSplit('2021-01-01', 2, 1),
       createSplit('2022-01-01', 1, 3)
@@ -24,6 +27,7 @@ describe('adjustActivityBySplits', () => {
     expect(adjustedActivity).not.toBe(activity);
     expect(adjustedActivity).toMatchObject({
       quantity: 20 / 3,
+      personalContribution: 125,
       unitPrice: 150,
       unitPriceInAssetProfileCurrency: 150,
       value: 1000,

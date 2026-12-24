@@ -113,6 +113,19 @@
       <mat-checkbox color="primary" formControlName="updateAccountBalance" i18n
         >Update Cash Balance</mat-checkbox
       >
+      @if (
+        activityForm.get('type')?.value === 'BUY' &&
+        activityForm.get('updateAccountBalance')?.value &&
+        activityForm.get('personalContribution')?.value != null &&
+        activityForm.get('personalContribution')?.value !==
+          activityForm.get('quantity')?.value *
+            activityForm.get('unitPrice')?.value
+      ) {
+        <p class="text-warning" i18n>
+          Cash will still decrease by quantity times unit price plus fees, not
+          by the personal contribution.
+        </p>
+      }
     </div>
     <div
       class="mb-3"
@@ -270,6 +283,29 @@
         </div>
       </mat-form-field>
     </div>
+    @if (activityForm.get('type')?.value === 'BUY') {
+      <div class="mb-3">
+        <mat-form-field appearance="outline" class="w-100">
+          <mat-label i18n>Personal contribution (optional)</mat-label>
+          <input
+            formControlName="personalContribution"
+            matInput
+            min="0"
+            type="number"
+          />
+          <span matTextSuffix>{{
+            activityForm.get('currencyOfUnitPrice')?.value
+          }}</span>
+          <mat-hint i18n>
+            Blank means quantity times unit price. Enter zero for no personal
+            contribution. Fees are separate.
+          </mat-hint>
+          @if (activityForm.get('personalContribution')?.invalid) {
+            <mat-error i18n>Enter a nonnegative amount.</mat-error>
+          }
+        </mat-form-field>
+      </div>
+    }
     <div class="mb-3">
       <mat-form-field appearance="outline" class="w-100">
         <mat-label i18n>Note</mat-label>

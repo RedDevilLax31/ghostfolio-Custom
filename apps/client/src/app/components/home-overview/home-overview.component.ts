@@ -59,7 +59,13 @@ import { DeviceDetectorService } from 'ngx-device-detector';
   templateUrl: './home-overview.html'
 })
 export class GfHomeOverviewComponent implements OnInit {
+  protected readonly baseCurrency = computed(
+    () => this.user()?.settings?.baseCurrency ?? DEFAULT_CURRENCY
+  );
   protected readonly errors = signal<AssetProfileIdentifier[]>([]);
+  protected readonly gainDataItems = signal<LineChartItem[] | undefined>(
+    undefined
+  );
   protected readonly hasImpersonationId = signal(false);
   protected readonly historicalDataItems = signal<LineChartItem[] | null>(null);
   protected readonly holdings = signal<PortfolioPosition[] | undefined>(
@@ -74,6 +80,9 @@ export class GfHomeOverviewComponent implements OnInit {
   protected readonly performance = signal<PortfolioPerformance | null>(null);
   protected readonly performanceLabel = $localize`Performance`;
   protected readonly precision = signal(2);
+  protected readonly valueDataItems = signal<LineChartItem[] | undefined>(
+    undefined
+  );
   protected readonly user = signal<User | null>(null);
 
   protected readonly routerLinkAccounts = internalRoutes.accounts.routerLink;
@@ -136,6 +145,7 @@ export class GfHomeOverviewComponent implements OnInit {
   private readonly layoutService = inject(LayoutService);
   private readonly router = inject(Router);
   private readonly userService = inject(UserService);
+  private performanceRequestId = 0;
 
   public constructor() {
     this.userService.stateChanged
@@ -174,9 +184,12 @@ export class GfHomeOverviewComponent implements OnInit {
   }
 
   private update() {
+    const requestId = ++this.performanceRequestId;
     const userSettings = this.user()?.settings;
 
     this.historicalDataItems.set(null);
+    this.gainDataItems.set(undefined);
+    this.valueDataItems.set(undefined);
     this.isLoadingPerformance.set(true);
 
     if (this.showExperimentalHoldings()) {
@@ -209,8 +222,32 @@ export class GfHomeOverviewComponent implements OnInit {
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(({ chart, errors, performance }) => {
+        if (requestId !== this.performanceRequestId) {
+          return;
+        }
+
         this.errors.set(errors ?? []);
         this.performance.set(performance);
+        this.gainDataItems.set(
+          this.showDetails()
+            ? chart?.flatMap(({ date, netPerformanceWithCurrencyEffect }) =>
+                typeof netPerformanceWithCurrencyEffect === 'number' &&
+                Number.isFinite(netPerformanceWithCurrencyEffect)
+                  ? [{ date, value: netPerformanceWithCurrencyEffect }]
+                  : []
+              )
+            : undefined
+        );
+        this.valueDataItems.set(
+          this.showDetails()
+            ? chart?.flatMap(({ date, valueWithCurrencyEffect }) =>
+                typeof valueWithCurrencyEffect === 'number' &&
+                Number.isFinite(valueWithCurrencyEffect)
+                  ? [{ date, value: valueWithCurrencyEffect }]
+                  : []
+              )
+            : undefined
+        );
 
         this.historicalDataItems.set(
           chart?.map(

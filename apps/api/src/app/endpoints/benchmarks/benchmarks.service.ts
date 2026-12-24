@@ -1,4 +1,5 @@
 import { PortfolioService } from '@ghostfolio/api/app/portfolio/portfolio.service';
+import { ActivitiesService } from '@ghostfolio/api/services/activities/activities.service';
 import { BenchmarkService } from '@ghostfolio/api/services/benchmark/benchmark.service';
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
@@ -8,12 +9,15 @@ import {
   AssetProfileIdentifier,
   BenchmarkMarketDataDetailsResponse,
   Filter,
+  HistoricalDataItem,
+  NullableLineChartItem,
   UserSettings
 } from '@ghostfolio/common/interfaces';
 import { DateRange } from '@ghostfolio/common/types';
 
 import { utc } from '@date-fns/utc';
 import { Injectable, Logger } from '@nestjs/common';
+import { Big } from 'big.js';
 import { format, isSameDay, min } from 'date-fns';
 import { isNumber } from 'lodash-es';
 
@@ -26,7 +30,8 @@ export class BenchmarksService {
     private readonly exchangeRateDataService: ExchangeRateDataService,
     private readonly marketDataService: MarketDataService,
     private readonly portfolioService: PortfolioService,
-    private readonly symbolService: SymbolService
+    private readonly symbolService: SymbolService,
+    private readonly activitiesService: ActivitiesService
   ) {}
 
   public async getMarketDataForUser({
@@ -34,6 +39,7 @@ export class BenchmarksService {
     dateRange,
     endDate = new Date(),
     filters,
+    includeValues = false,
     startDate,
     symbol,
     userId,
@@ -43,15 +49,17 @@ export class BenchmarksService {
     dateRange: DateRange;
     endDate?: Date;
     filters?: Filter[];
+    includeValues?: boolean;
     startDate: Date;
     userId: string;
     userSettings: UserSettings;
     withExcludedAccounts?: boolean;
   } & AssetProfileIdentifier): Promise<BenchmarkMarketDataDetailsResponse> {
     const marketData: { date: string; value: number }[] = [];
+    const pricesByDate = new Map<string, number>();
     const userCurrency = userSettings.baseCurrency;
 
-    const { chart } = await this.portfolioService.getPerformance({
+    const { chart, hasErrors } = await this.portfolioService.getPerformance({
       dateRange,
       filters,
       userId,
@@ -179,6 +187,10 @@ export class BenchmarksService {
                 marketDataItem.marketPrice * exchangeRateFactor
               ) * 100
       });
+      pricesByDate.set(
+        format(marketDataItem.date, DATE_FORMAT, { in: utc }),
+        marketDataItem.marketPrice
+      );
     }
 
     const includesEndDate = isSameDay(
@@ -205,10 +217,194 @@ export class BenchmarksService {
             currentSymbolItem.marketPrice * exchangeRateFactor
           ) * 100
       });
+      pricesByDate.set(
+        format(endDate, DATE_FORMAT),
+        currentSymbolItem.marketPrice
+      );
     }
 
     return {
-      marketData
+      marketData,
+      ...(includeValues
+        ? await this.getHypotheticalPerformance({
+            benchmarkCurrency: currentSymbolItem.currency,
+            chart,
+            filters,
+            hasErrors,
+            marketData,
+            pricesByDate,
+            userCurrency,
+            userId
+          })
+        : {})
+    };
+  }
+
+  private async getHypotheticalPerformance({
+    benchmarkCurrency,
+    chart,
+    filters,
+    hasErrors,
+    marketData,
+    pricesByDate,
+    userCurrency,
+    userId
+  }: {
+    benchmarkCurrency: string;
+    chart: HistoricalDataItem[];
+    filters?: Filter[];
+    hasErrors: boolean;
+    marketData: { date: string; value: number }[];
+    pricesByDate: Map<string, number>;
+    userCurrency: string;
+    userId: string;
+  }): Promise<{
+    hypotheticalGain: NullableLineChartItem[];
+    hypotheticalValue: NullableLineChartItem[];
+  }> {
+    const unavailable = () => ({
+      hypotheticalGain: marketData.map(({ date }) => ({ date, value: null })),
+      hypotheticalValue: marketData.map(({ date }) => ({ date, value: null }))
+    });
+    const baseline = chart[0];
+    const openingValue = baseline?.valueWithCurrencyEffect;
+
+    if (
+      hasErrors ||
+      !benchmarkCurrency ||
+      !Number.isFinite(openingValue) ||
+      openingValue < 0 ||
+      marketData[0]?.date !== baseline?.date
+    ) {
+      return unavailable();
+    }
+
+    const lastDate = marketData[marketData.length - 1].date;
+    const trades = await this.activitiesService.getBenchmarkTrades({
+      after: new Date(
+        new Date(`${baseline.date}T00:00:00.000Z`).getTime() + 86_400_000
+      ),
+      before: new Date(
+        new Date(`${lastDate}T00:00:00.000Z`).getTime() + 86_400_000
+      ),
+      filters,
+      userId
+    });
+
+    const convertedPrices = new Map<string, number | undefined>();
+    for (let i = 0; i < marketData.length; i += 25) {
+      await Promise.all(
+        marketData.slice(i, i + 25).map(async ({ date }) => {
+          const price = pricesByDate.get(date);
+          const converted =
+            price && price > 0
+              ? await this.exchangeRateDataService.toCurrencyAtDate(
+                  price,
+                  benchmarkCurrency,
+                  userCurrency,
+                  parseDate(date),
+                  { requireHistoricalRate: true }
+                )
+              : undefined;
+          convertedPrices.set(date, converted);
+        })
+      );
+    }
+
+    const convertedTrades: {
+      date: string;
+      type: string;
+      value: number | undefined;
+      fee: number | undefined;
+    }[] = [];
+    for (let i = 0; i < trades.length; i += 25) {
+      const batch = await Promise.all(
+        trades.slice(i, i + 25).map(async (trade) => {
+          const amount = new Big(trade.quantity).mul(trade.unitPrice);
+          const currency = trade.currency ?? trade.SymbolProfile.currency;
+          const date = format(trade.date, DATE_FORMAT, { in: utc });
+          const rate = currency
+            ? await this.exchangeRateDataService.toCurrencyAtDate(
+                1,
+                currency,
+                userCurrency,
+                parseDate(date),
+                { requireHistoricalRate: true }
+              )
+            : undefined;
+          const validRate =
+            typeof rate === 'number' && Number.isFinite(rate) && rate > 0
+              ? rate
+              : undefined;
+          return {
+            date,
+            value:
+              validRate === undefined
+                ? undefined
+                : amount.mul(validRate).toNumber(),
+            fee:
+              validRate === undefined
+                ? undefined
+                : new Big(trade.fee).mul(validRate).toNumber(),
+            type: trade.type
+          };
+        })
+      );
+      convertedTrades.push(...batch);
+    }
+
+    let units: Big | undefined;
+    let netInvestment = new Big(openingValue);
+    let tradeIndex = 0;
+    let valid = true;
+
+    const items = marketData.map(({ date }, index) => {
+      const price = convertedPrices.get(date);
+      if (!Number.isFinite(price) || price <= 0) {
+        valid = false;
+      }
+
+      if (index === 0 && valid) {
+        units = netInvestment.div(price);
+      }
+
+      while (
+        tradeIndex < convertedTrades.length &&
+        convertedTrades[tradeIndex].date <= date
+      ) {
+        const trade = convertedTrades[tradeIndex++];
+        if (
+          trade.date !== date ||
+          !Number.isFinite(trade.value) ||
+          !Number.isFinite(trade.fee) ||
+          trade.value < 0 ||
+          trade.fee < 0
+        ) {
+          valid = false;
+        }
+        if (valid) {
+          const flow = new Big(trade.value).mul(trade.type === 'BUY' ? 1 : -1);
+          const nextUnits = units.plus(flow.div(price));
+          if (nextUnits.lt(0)) {
+            valid = false;
+          } else {
+            units = nextUnits;
+            netInvestment = netInvestment.plus(flow).plus(trade.fee);
+          }
+        }
+      }
+
+      const balance = valid ? units.mul(price) : undefined;
+      return {
+        date,
+        gain: balance ? balance.minus(netInvestment).toNumber() : null,
+        value: balance ? balance.toNumber() : null
+      };
+    });
+
+    return {
+      hypotheticalGain: items.map(({ date, gain }) => ({ date, value: gain })),
+      hypotheticalValue: items.map(({ date, value }) => ({ date, value }))
     };
   }
 }

@@ -22,6 +22,10 @@ The development database, Redis, API, and client bind to localhost. They are
 not accessible to other devices. Production's web port also binds to localhost;
 use Tailscale Serve to provide tailnet-only access.
 
+The development API listens on port `3334`, and the development client proxies
+API requests to that port. Production can continue using port `3333`. Restart
+both development servers after changing the proxy configuration.
+
 ### Recover an Admin Security Token
 
 Back up the development database and confirm that `.env.dev` targets the

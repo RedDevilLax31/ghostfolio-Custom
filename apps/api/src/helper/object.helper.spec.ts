@@ -27,6 +27,23 @@ describe('query', () => {
 });
 
 describe('redactAttributes', () => {
+  it('redacts individual and aggregate personal contributions', () => {
+    expect(
+      redactPaths({
+        object: {
+          activities: [{ personalContribution: 10 }],
+          grossAcquisitionContributions: 10,
+          personalContribution: 10
+        },
+        paths: DEFAULT_REDACTED_PATHS
+      })
+    ).toEqual({
+      activities: [{ personalContribution: null }],
+      grossAcquisitionContributions: null,
+      personalContribution: null
+    });
+  });
+
   it('should redact provided attributes', () => {
     expect(redactPaths({ object: {}, paths: [] })).toStrictEqual({});
 

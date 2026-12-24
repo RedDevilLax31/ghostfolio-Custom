@@ -7,7 +7,11 @@ import { DataService } from './data.service';
 describe('DataService draft filtering', () => {
   const get = jest
     .fn<
-      Observable<{ activities: []; count: number }>,
+      Observable<{
+        activities: [];
+        count: number;
+        grossAcquisitionContributions?: number | null;
+      }>,
       [string, { params: HttpParams }]
     >()
     .mockReturnValue(of({ activities: [], count: 0 }));
@@ -65,5 +69,31 @@ describe('DataService draft filtering', () => {
     ]) {
       expect(call[1].params.has('draftsOnly')).toBe(false);
     }
+  });
+
+  it('requests and returns the gross acquisition total only when requested', (done) => {
+    get.mockReturnValueOnce(
+      of({ activities: [], count: 0, grossAcquisitionContributions: 0 })
+    );
+    service
+      .fetchActivities({ includeGrossAcquisitionContributions: true })
+      .subscribe((result) => {
+        expect(result.grossAcquisitionContributions).toBe(0);
+        done();
+      });
+
+    expect(
+      get.mock.calls[0][1].params.get('includeGrossAcquisitionContributions')
+    ).toBe('true');
+  });
+
+  it('does not add the gross total to ordinary activity responses', (done) => {
+    service.fetchActivities({}).subscribe((result) => {
+      expect(result).not.toHaveProperty('grossAcquisitionContributions');
+      done();
+    });
+    expect(
+      get.mock.calls[0][1].params.has('includeGrossAcquisitionContributions')
+    ).toBe(false);
   });
 });

@@ -27,6 +27,8 @@ import {
 } from 'class-validator';
 import { isString } from 'lodash-es';
 
+import { IsBuyContributionConstraint } from '../validator-constraints/is-buy-contribution';
+
 export class UpdateOrderDto {
   @IsOptional()
   @IsString()
@@ -68,6 +70,12 @@ export class UpdateOrderDto {
 
   @IsString()
   id: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Validate(IsBuyContributionConstraint)
+  personalContribution?: number | null;
 
   @IsNumber()
   @Min(0)

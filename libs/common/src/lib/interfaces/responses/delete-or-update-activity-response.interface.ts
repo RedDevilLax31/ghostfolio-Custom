@@ -10,6 +10,7 @@ export type DeleteOrUpdateActivityResponse = Pick<
   | 'date'
   | 'fee'
   | 'id'
+  | 'personalContribution'
   | 'quantity'
   | 'symbolProfileId'
   | 'type'

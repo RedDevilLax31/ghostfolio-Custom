@@ -224,6 +224,7 @@ export class DataService {
     activityTypes,
     draftsOnly,
     filters,
+    includeGrossAcquisitionContributions,
     range,
     skip,
     sortColumn,
@@ -233,6 +234,7 @@ export class DataService {
     activityTypes?: string[];
     draftsOnly?: boolean;
     filters?: Filter[];
+    includeGrossAcquisitionContributions?: boolean;
     range?: DateRange;
     skip?: number;
     sortColumn?: string;
@@ -247,6 +249,10 @@ export class DataService {
 
     if (draftsOnly) {
       params = params.append('draftsOnly', 'true');
+    }
+
+    if (includeGrossAcquisitionContributions) {
+      params = params.append('includeGrossAcquisitionContributions', 'true');
     }
 
     if (range) {
@@ -270,12 +276,18 @@ export class DataService {
     }
 
     return this.http.get<any>('/api/v1/activities', { params }).pipe(
-      map(({ activities, count }) => {
+      map(({ activities, count, grossAcquisitionContributions }) => {
         for (const activity of activities) {
           activity.createdAt = parseISO(activity.createdAt);
           activity.date = parseISO(activity.date);
         }
-        return { activities, count };
+        return {
+          activities,
+          count,
+          ...(includeGrossAcquisitionContributions
+            ? { grossAcquisitionContributions }
+            : {})
+        };
       })
     );
   }

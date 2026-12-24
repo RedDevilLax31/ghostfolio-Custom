@@ -1,9 +1,12 @@
 import { IcsService } from '@ghostfolio/client/services/ics/ics.service';
 import { ImpersonationStorageService } from '@ghostfolio/client/services/impersonation-storage.service';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
+import { User } from '@ghostfolio/common/interfaces';
+import { scopes } from '@ghostfolio/common/scopes';
 import { DataSource } from '@ghostfolio/prisma/enums';
 import { DataService, PresentationModeService } from '@ghostfolio/ui/services';
 
+import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { Router } from '@angular/router';
@@ -58,6 +61,7 @@ describe('GfActivitiesPageComponent activity filtering', () => {
     }).overrideComponent(GfActivitiesPageComponent, {
       set: { template: '', imports: [] }
     });
+
     component = TestBed.createComponent(
       GfActivitiesPageComponent
     ).componentInstance;
@@ -81,6 +85,20 @@ describe('GfActivitiesPageComponent activity filtering', () => {
     component['onDraftsFilterChanged'](false);
     expect(fetchActivities).toHaveBeenLastCalledWith(
       expect.objectContaining({ draftsOnly: false, skip: 0 })
+    );
+  });
+
+  it('does not request the gross contribution total when changing pages', () => {
+    fetchActivities.mockReturnValue(of({ activities: [], count: 100 }));
+    component['onChangePage']({ pageIndex: 2, pageSize: 10, length: 100 });
+
+    expect(fetchActivities).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        skip: 2 * component['pageSize']
+      })
+    );
+    expect(fetchActivities.mock.calls[0][0]).not.toHaveProperty(
+      'includeGrossAcquisitionContributions'
     );
   });
 
@@ -169,5 +187,46 @@ describe('GfActivitiesPageComponent activity filtering', () => {
 
     mode.setEnabled(false);
     confirm.mockRestore();
+  });
+});
+
+describe('GfActivitiesPageComponent display', () => {
+  it('does not show contribution summaries or enable the contribution column', async () => {
+    const onInit = jest
+      .spyOn(GfActivitiesPageComponent.prototype, 'ngOnInit')
+      .mockImplementation(() => undefined);
+
+    try {
+      TestBed.configureTestingModule({
+        imports: [GfActivitiesPageComponent],
+        providers: [
+          { provide: DataService, useValue: {} },
+          { provide: UserService, useValue: {} },
+          { provide: IcsService, useValue: {} },
+          { provide: ImpersonationStorageService, useValue: {} },
+          { provide: DeviceDetectorService, useValue: {} },
+          { provide: MatDialog, useValue: {} },
+          { provide: Router, useValue: {} }
+        ]
+      }).overrideComponent(GfActivitiesPageComponent, {
+        set: { imports: [], schemas: [NO_ERRORS_SCHEMA] }
+      });
+
+      const fixture = TestBed.createComponent(GfActivitiesPageComponent);
+      fixture.componentInstance['user'] = {
+        scopes: [scopes.portfolioReadValues],
+        settings: { isRestrictedView: false }
+      } as User;
+      fixture.autoDetectChanges();
+      await fixture.whenStable();
+
+      const page: HTMLElement = fixture.nativeElement;
+      const table = page.querySelector('gf-activities-table');
+      expect(page.textContent).not.toContain('Gross acquisition contributions');
+      expect(table).not.toBeNull();
+      expect(table['showPersonalContributionColumn']).toBeUndefined();
+    } finally {
+      onInit.mockRestore();
+    }
   });
 });

@@ -290,13 +290,14 @@ export class ExchangeRateDataService {
     aValue: number,
     aFromCurrency: string,
     aToCurrency: string,
-    aDate: Date
+    aDate: Date,
+    options: { requireHistoricalRate?: boolean } = {}
   ) {
     if (aValue === 0) {
       return 0;
     }
 
-    if (isToday(aDate)) {
+    if (isToday(aDate) && !options.requireHistoricalRate) {
       return this.toCurrency(aValue, aFromCurrency, aToCurrency);
     }
 

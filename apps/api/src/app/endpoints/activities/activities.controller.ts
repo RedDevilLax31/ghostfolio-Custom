@@ -162,6 +162,7 @@ export class ActivitiesController {
       assetClasses,
       dataSource,
       draftsOnly,
+      includeGrossAcquisitionContributions,
       range,
       skip,
       sortColumn,
@@ -204,7 +205,22 @@ export class ActivitiesController {
       withExcludedAccountsAndActivities: true
     });
 
-    return { activities, count };
+    if (!includeGrossAcquisitionContributions) {
+      return { activities, count };
+    }
+
+    const grossAcquisitionContributions =
+      await this.activitiesService.getGrossAcquisitionContributions({
+        draftsOnly,
+        endDate,
+        filters,
+        startDate,
+        types: activityTypes,
+        userCurrency: userSettings.baseCurrency,
+        userId
+      });
+
+    return { activities, count, grossAcquisitionContributions };
   }
 
   @Post('dividend-reinvestments/review')
@@ -568,6 +584,7 @@ export class ActivitiesController {
       'date',
       'fee',
       'id',
+      'personalContribution',
       'quantity',
       'symbolProfileId',
       'type',

@@ -229,6 +229,10 @@ export class GfCreateOrUpdateActivityDialogComponent {
       date: [this.data.activity?.date, Validators.required],
       fee: [this.data.activity?.fee, Validators.required],
       name: [this.data.activity?.assetProfile?.name, Validators.required],
+      personalContribution: [
+        this.data.activity?.personalContribution ?? null,
+        Validators.min(0)
+      ],
       quantity: [this.data.activity?.quantity, Validators.required],
       searchSymbol: [
         this.data.activity?.assetProfile
@@ -373,6 +377,10 @@ export class GfCreateOrUpdateActivityDialogComponent {
       .get('type')
       ?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((type: ActivityType) => {
+        if (type !== 'BUY') {
+          this.activityForm.get('personalContribution')?.setValue(null);
+        }
+
         if (
           type === 'VALUABLE' ||
           (this.activityForm.get('dataSource')?.value === 'MANUAL' &&
@@ -541,6 +549,10 @@ export class GfCreateOrUpdateActivityDialogComponent {
         : this.activityForm.get('dataSource')?.value,
       date: this.activityForm.get('date')?.value,
       fee: this.activityForm.get('fee')?.value,
+      personalContribution:
+        this.activityForm.get('type')?.value === 'BUY'
+          ? (this.activityForm.get('personalContribution')?.value ?? null)
+          : null,
       quantity: this.activityForm.get('quantity')?.value,
       symbol:
         (['FEE', 'INTEREST', 'LIABILITY', 'VALUABLE'].includes(

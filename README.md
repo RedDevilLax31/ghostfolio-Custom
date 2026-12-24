@@ -64,6 +64,18 @@ and require confirmation. This is a visual aid, not access control: browser
 data, free-form text, and values inferred from quantities or percentages may
 still disclose information.
 
+The overview and analysis performance tooltips show the portfolio's total
+value and net change at the hovered date. The analysis benchmark also shows a
+hypothetical price-only balance and change: it starts with the portfolio's
+opening value and applies filtered buys and sells (including fees) at
+benchmark prices. Trades are
+treated as flows even when they are internal transfers; benchmark dividends
+are not reinvested. The amount is unavailable when required prices, exchange
+rates, or the opening value are missing, or a sale exceeds the simulated
+balance. The existing percentage lines are unchanged.
+The benchmark percentage is its price return since the start of the period;
+the hypothetical amount also reflects the timing of the portfolio's trades.
+
 <div align="center">
 
 <img src="./apps/client/src/assets/images/screenshot.png" width="300" alt="Image of a phone showing the Ghostfolio app open">
@@ -303,6 +315,37 @@ The endpoint answers without a check of the database or _Redis_. It is suitable 
 }
 ```
 
+### Personal acquisition contributions
+
+For a BUY activity, **Personal contribution** optionally records the amount you
+personally paid, excluding fees, in the unit price currency. Leave it blank to
+use quantity times unit price, or enter zero if you paid nothing. For example,
+10 vested RSU shares with a $100 unit price and a $0 personal contribution have
+a $1,000 price-based investment value and a $0 personal contribution. Changing
+quantity or price changes a blank contribution's inferred value, but not an
+explicit amount.
+
+This field does not change investment performance, price-based investment
+calculations, or the optional cash balance update. If selected, the cash update
+still subtracts quantity times unit price plus fees. Verify the unit price and
+cost basis for gifts and RSUs against your records and applicable tax rules;
+this feature is not tax advice or tax-lot accounting.
+
+The activities API can optionally calculate gross acquisition contributions
+using `includeGrossAcquisitionContributions=true`. The total applies to the
+current filters across all pages, excluding drafts and fees, converted to your
+base currency at each activity date. Sales do not reduce the total;
+dividend reinvestments and repurchases count again. It is not net deposits,
+remaining contribution, retirement contributions, or tax basis. Draft-only
+filters show zero. The total is unavailable when a required exchange rate is
+missing.
+
+JSON exports preserve explicit amounts and older backups without the field
+remain supported. Existing and newly imported Fidelity RSU drafts are not
+automatically assigned zero; review and edit them manually. Spreadsheet
+imports do not support this field. Duplicate import matching does not consider
+the field, and a skipped duplicate does not update an existing amount.
+
 ### Import Portfolio Data
 
 The activities import recognizes the 401(k) CSV format with valuation date,
@@ -400,18 +443,19 @@ ones. A backup with prices for an award whose asset has changed is rejected.
 }
 ```
 
-| Field        | Type                | Description                                                         |
-| ------------ | ------------------- | ------------------------------------------------------------------- |
-| `accountId`  | `string` (optional) | Id of the account                                                   |
-| `comment`    | `string` (optional) | Comment of the activity                                             |
-| `currency`   | `string`            | `CHF` \| `EUR` \| `USD` etc.                                        |
-| `dataSource` | `string`            | `COINGECKO` \| `GHOSTFOLIO` [^1] \| `MANUAL` \| `YAHOO`             |
-| `date`       | `string`            | Date in the format `ISO-8601`                                       |
-| `fee`        | `number`            | Fee of the activity                                                 |
-| `quantity`   | `number`            | Quantity of the activity                                            |
-| `symbol`     | `string`            | Symbol of the activity (suitable for `dataSource`)                  |
-| `type`       | `string`            | `BUY` \| `DIVIDEND` \| `FEE` \| `INTEREST` \| `LIABILITY` \| `SELL` |
-| `unitPrice`  | `number`            | Price per unit of the activity                                      |
+| Field                  | Type                        | Description                                                         |
+| ---------------------- | --------------------------- | ------------------------------------------------------------------- |
+| `accountId`            | `string` (optional)         | Id of the account                                                   |
+| `comment`              | `string` (optional)         | Comment of the activity                                             |
+| `currency`             | `string`                    | `CHF` \| `EUR` \| `USD` etc.                                        |
+| `dataSource`           | `string`                    | `COINGECKO` \| `GHOSTFOLIO` [^1] \| `MANUAL` \| `YAHOO`             |
+| `date`                 | `string`                    | Date in the format `ISO-8601`                                       |
+| `fee`                  | `number`                    | Fee of the activity                                                 |
+| `quantity`             | `number`                    | Quantity of the activity                                            |
+| `personalContribution` | `number` (optional or null) | Personal acquisition contribution for a BUY, excluding fees         |
+| `symbol`               | `string`                    | Symbol of the activity (suitable for `dataSource`)                  |
+| `type`                 | `string`                    | `BUY` \| `DIVIDEND` \| `FEE` \| `INTEREST` \| `LIABILITY` \| `SELL` |
+| `unitPrice`            | `number`                    | Price per unit of the activity                                      |
 
 #### Response
 

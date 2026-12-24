@@ -245,6 +245,7 @@ model Order {
   date                         DateTime
   fee                          Float
   id                           String                    @id @default(uuid())
+  personalContribution         Float?
   quantity                     Float
   symbolProfileId              String
   tags                         Tag[]

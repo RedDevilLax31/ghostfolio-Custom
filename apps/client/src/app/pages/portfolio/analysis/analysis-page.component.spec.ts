@@ -21,7 +21,12 @@ jest.mock('ionicons', () => ({ addIcons: jest.fn() }));
 
 @Component({ selector: 'gf-benchmark-comparator', template: '' })
 class BenchmarkChartStub {
+  @Input() public benchmarkGainDataItems: unknown;
+  @Input() public benchmarkValueDataItems: unknown;
+  @Input() public isLoading: unknown;
   @Input() public performanceDataItems: unknown;
+  @Input() public performanceGainDataItems: unknown;
+  @Input() public performanceValueDataItems: unknown;
 }
 
 @Component({ selector: 'gf-investment-chart', template: '' })
@@ -33,11 +38,12 @@ class InvestmentChartStub {
 describe('GfAnalysisPageComponent', () => {
   it('passes empty chart data while loading and updates it when performance arrives', () => {
     const performance = new Subject<unknown>();
+    const benchmarkData = new Subject<unknown>();
     const stateChanged = new BehaviorSubject({
       user: {
         permissions: [],
         scopes: [],
-        settings: { isExperimentalFeatures: true }
+        settings: { benchmark: 'spy', isExperimentalFeatures: true }
       }
     });
 
@@ -47,7 +53,10 @@ describe('GfAnalysisPageComponent', () => {
         {
           provide: DataService,
           useValue: {
-            fetchInfo: () => ({ benchmarks: [] }),
+            fetchInfo: () => ({
+              benchmarks: [{ id: 'spy', dataSource: 'YAHOO', symbol: 'SPY' }]
+            }),
+            fetchBenchmarkForUser: () => benchmarkData,
             fetchPortfolioPerformance: () => performance,
             fetchPortfolioHoldings: () => NEVER,
             fetchDividends: () => NEVER,
@@ -95,6 +104,7 @@ describe('GfAnalysisPageComponent', () => {
         {
           date: '2024-01-01',
           netPerformanceInPercentageWithCurrencyEffect: 0.1,
+          netPerformanceWithCurrencyEffect: 10,
           totalInvestmentValueWithCurrencyEffect: 100,
           valueWithCurrencyEffect: 110
         }
@@ -105,8 +115,62 @@ describe('GfAnalysisPageComponent', () => {
     expect(benchmark.performanceDataItems).toEqual([
       { date: '2024-01-01', value: 0.1 }
     ]);
+    expect(benchmark.performanceGainDataItems).toEqual([
+      { date: '2024-01-01', value: 10 }
+    ]);
+    expect(benchmark.performanceValueDataItems).toEqual([
+      { date: '2024-01-01', value: 110 }
+    ]);
+    benchmarkData.next({
+      hypotheticalGain: [{ date: '2024-01-01', value: -2 }],
+      hypotheticalValue: [{ date: '2024-01-01', value: 98 }],
+      marketData: [{ date: '2024-01-01', value: -1 }]
+    });
+    fixture.detectChanges();
+    expect(benchmark.benchmarkGainDataItems).toEqual([
+      { date: '2024-01-01', value: -2 }
+    ]);
+    expect(benchmark.benchmarkValueDataItems).toEqual([
+      { date: '2024-01-01', value: 98 }
+    ]);
     expect(investments[1].historicalDataItems).toEqual([
       { date: '2024-01-01', value: 110 }
     ]);
+    stateChanged.next({ user: { ...stateChanged.value.user } });
+    performance.next({
+      chart: [
+        {
+          date: '2024-01-01',
+          netPerformanceInPercentageWithCurrencyEffect: 0,
+          valueInPercentage: 0.5
+        }
+      ],
+      performance: { currentValueInBaseCurrency: 110 }
+    });
+    fixture.detectChanges();
+    expect(benchmark.isLoading).toBe(true);
+    expect(benchmark.performanceValueDataItems).toEqual([]);
+
+    stateChanged.next({
+      user: {
+        ...stateChanged.value.user,
+        settings: { ...stateChanged.value.user.settings, benchmark: '' }
+      }
+    });
+    performance.next({
+      chart: [
+        { date: '2024-01-01', netPerformanceInPercentageWithCurrencyEffect: 0 }
+      ],
+      performance: { currentValueInBaseCurrency: 110 }
+    });
+    benchmarkData.next({
+      hypotheticalGain: [{ date: '2024-01-01', value: 999 }],
+      hypotheticalValue: [{ date: '2024-01-01', value: 999 }],
+      marketData: [{ date: '2024-01-01', value: 1 }]
+    });
+    fixture.detectChanges();
+    expect(benchmark.isLoading).toBe(false);
+    expect(benchmark.benchmarkGainDataItems).toBeUndefined();
+    expect(benchmark.benchmarkValueDataItems).toBeUndefined();
   });
 });

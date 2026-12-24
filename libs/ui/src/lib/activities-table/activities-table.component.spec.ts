@@ -13,6 +13,23 @@ jest.mock('@ionic/angular/standalone', () => ({ IonIcon: class {} }));
 jest.mock('ionicons', () => ({ addIcons: jest.fn() }));
 
 describe('GfActivitiesTableComponent', () => {
+  it('does not display the personal contribution column', () => {
+    TestBed.configureTestingModule({
+      imports: [GfActivitiesTableComponent],
+      providers: [{ provide: NotificationService, useValue: {} }]
+    }).overrideComponent(GfActivitiesTableComponent, {
+      set: { template: '', imports: [] }
+    });
+
+    const component = TestBed.createComponent(
+      GfActivitiesTableComponent
+    ).componentInstance;
+    Reflect.set(component, 'showPersonalContributionColumn', true);
+    expect(component['displayedColumns']()).not.toContain(
+      'personalContribution'
+    );
+  });
+
   it('builds a reinvestment action route for activity rows', () => {
     TestBed.configureTestingModule({
       imports: [GfActivitiesTableComponent],

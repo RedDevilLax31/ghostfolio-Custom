@@ -8,7 +8,11 @@ import {
 } from '@ghostfolio/common/chart-helper';
 import { primaryColorRgb, secondaryColorRgb } from '@ghostfolio/common/config';
 import { getLocale, parseDate } from '@ghostfolio/common/helper';
-import { LineChartItem, User } from '@ghostfolio/common/interfaces';
+import {
+  LineChartItem,
+  NullableLineChartItem,
+  User
+} from '@ghostfolio/common/interfaces';
 import { hasPermission, permissions } from '@ghostfolio/common/permissions';
 import { internalRoutes } from '@ghostfolio/common/routes/routes';
 import { ColorScheme } from '@ghostfolio/common/types';
@@ -19,17 +23,21 @@ import {
   registerChartConfiguration
 } from '@ghostfolio/ui/chart';
 import { GfPremiumIndicatorComponent } from '@ghostfolio/ui/premium-indicator';
+import { PresentationModeService } from '@ghostfolio/ui/services';
 
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
+  effect,
   type ElementRef,
+  inject,
   input,
   OnChanges,
   OnDestroy,
   output,
   SimpleChanges,
+  untracked,
   viewChild
 } from '@angular/core';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
@@ -72,6 +80,8 @@ export class GfBenchmarkComparatorComponent
 {
   public readonly benchmark = input<Partial<SymbolProfile>>();
   public readonly benchmarkDataItems = input<LineChartItem[]>([]);
+  public readonly benchmarkGainDataItems = input<NullableLineChartItem[]>();
+  public readonly benchmarkValueDataItems = input<NullableLineChartItem[]>();
   public readonly benchmarks = input<Partial<SymbolProfile>[]>();
   public readonly colorScheme = input<ColorScheme>();
   public readonly isLoading = input<boolean>();
@@ -83,6 +93,8 @@ export class GfBenchmarkComparatorComponent
   });
 
   public readonly performanceDataItems = input.required<LineChartItem[]>();
+  public readonly performanceGainDataItems = input<LineChartItem[]>([]);
+  public readonly performanceValueDataItems = input<LineChartItem[]>([]);
   public readonly user = input<User>();
 
   public readonly benchmarkChanged = output<string>();
@@ -92,11 +104,17 @@ export class GfBenchmarkComparatorComponent
   protected readonly routerLinkAdminControlMarketData =
     internalRoutes.adminControl.subRoutes.marketData.routerLink;
   private hasViewInitialized = false;
+  private readonly presentationMode = inject(PresentationModeService);
 
   private readonly chartCanvas =
     viewChild.required<ElementRef<HTMLCanvasElement>>('chartCanvas');
 
   public constructor() {
+    effect(() => {
+      this.presentationMode.isEnabled();
+      untracked(() => this.chart?.update('none'));
+    });
+
     Chart.register(
       LinearScale,
       LineController,
@@ -180,7 +198,7 @@ export class GfBenchmarkComparatorComponent
               y: benchmarkDataValues[date]
             };
           }),
-          label: this.benchmark()?.name ?? $localize`Benchmark`
+          label: `${this.benchmark()?.name ?? $localize`Benchmark`} (${$localize`price return`})`
         }
       ]
     };
@@ -239,9 +257,65 @@ export class GfBenchmarkComparatorComponent
   }
 
   private getTooltipPluginConfiguration(): Partial<TooltipOptions<'line'>> {
+    const portfolioGains = new Map(
+      this.performanceGainDataItems().map(({ date, value }) => [date, value])
+    );
+    const portfolioValues = new Map(
+      this.performanceValueDataItems().map(({ date, value }) => [date, value])
+    );
+    const benchmarkGains = this.benchmarkGainDataItems();
+    const benchmarkGainsByDate = new Map(
+      benchmarkGains?.map(({ date, value }) => [date, value])
+    );
+    const benchmarkValues = this.benchmarkValueDataItems();
+    const benchmarkValuesByDate = new Map(
+      benchmarkValues?.map(({ date, value }) => [date, value])
+    );
+    const dates = this.performanceDataItems().map(({ date }) => date);
+
     return getTimeSeriesTooltipOptions<'line'>({
       colorScheme: this.colorScheme(),
+      hideMonetaryValues: () => this.presentationMode.isEnabled(),
       locale: this.locale(),
+      monetaryCurrency: this.user()?.settings?.baseCurrency,
+      monetarySeries: [
+        {
+          datasetIndex: 0,
+          label: $localize`Total value`,
+          showPositiveSign: false,
+          values: dates.map((date) => portfolioValues.get(date))
+        },
+        {
+          datasetIndex: 0,
+          label: $localize`Net change`,
+          values: dates.map((date) => portfolioGains.get(date))
+        },
+        ...(benchmarkValues
+          ? [
+              {
+                datasetIndex: 1,
+                label: $localize`Hypothetical value (price only)`,
+                showPositiveSign: false,
+                unavailableLabel: $localize`Unavailable`,
+                values: dates.map(
+                  (date) => benchmarkValuesByDate.get(date) ?? null
+                )
+              }
+            ]
+          : []),
+        ...(benchmarkGains
+          ? [
+              {
+                datasetIndex: 1,
+                label: $localize`Hypothetical change (price only)`,
+                unavailableLabel: $localize`Unavailable`,
+                values: dates.map(
+                  (date) => benchmarkGainsByDate.get(date) ?? null
+                )
+              }
+            ]
+          : [])
+      ],
       unit: '%'
     });
   }

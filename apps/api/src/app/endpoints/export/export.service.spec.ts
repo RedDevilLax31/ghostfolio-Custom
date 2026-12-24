@@ -154,6 +154,7 @@ describe('ExportService', () => {
           assetProfile: { currency: 'USD', dataSource: 'YAHOO', symbol: 'ABC' },
           date: new Date('2026-01-01'),
           id: 'draft-activity',
+          personalContribution: 0,
           tags: []
         }
       ]
@@ -183,6 +184,7 @@ describe('ExportService', () => {
       expect.objectContaining({ draftsOnly: true, userId: 'user-id' })
     );
     expect(result.activities.map(({ id }) => id)).toEqual(['draft-activity']);
+    expect(result.activities[0].personalContribution).toBe(0);
     expect(result.accounts.map(({ id }) => id)).toEqual(['draft-account']);
   });
 });

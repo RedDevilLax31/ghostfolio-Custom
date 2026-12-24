@@ -1,4 +1,5 @@
 import { PortfolioService } from '@ghostfolio/api/app/portfolio/portfolio.service';
+import { ActivitiesService } from '@ghostfolio/api/services/activities/activities.service';
 import { BenchmarkService } from '@ghostfolio/api/services/benchmark/benchmark.service';
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
@@ -16,6 +17,8 @@ describe('BenchmarksService', () => {
   let getPerformance: jest.Mock;
   let getRange: jest.Mock;
   let marketDataItems: jest.Mock;
+  let getBenchmarkTrades: jest.Mock;
+  let toCurrencyAtDate: jest.Mock;
 
   beforeEach(() => {
     get = jest.fn().mockResolvedValue({ currency: 'USD', marketPrice: 200 });
@@ -30,22 +33,30 @@ describe('BenchmarksService', () => {
     });
     getRange = jest.fn().mockResolvedValue([]);
     marketDataItems = jest.fn();
+    getBenchmarkTrades = jest.fn().mockResolvedValue([]);
+    toCurrencyAtDate = jest.fn().mockImplementation((value) => value);
 
     benchmarksService = new BenchmarksService(
       new BenchmarkService(null, null, null, null, null, null),
-      { getExchangeRatesByCurrency } as unknown as ExchangeRateDataService,
+      {
+        getExchangeRatesByCurrency,
+        toCurrencyAtDate
+      } as unknown as ExchangeRateDataService,
       { getRange, marketDataItems } as unknown as MarketDataService,
       { getPerformance } as unknown as PortfolioService,
-      { get } as unknown as SymbolService
+      { get } as unknown as SymbolService,
+      { getBenchmarkTrades } as unknown as ActivitiesService
     );
   });
 
   describe('getMarketDataForUser', () => {
     const getMarketDataForUser = ({
-      endDate = parseDate('2010-07-19')
-    }: { endDate?: Date } = {}) => {
+      endDate = parseDate('2010-07-19'),
+      includeValues = false
+    }: { endDate?: Date; includeValues?: boolean } = {}) => {
       return benchmarksService.getMarketDataForUser({
         endDate,
+        includeValues,
         dataSource: DataSource.COINGECKO,
         dateRange: 'max',
         startDate: parseDate('2009-01-02'),
@@ -173,6 +184,241 @@ describe('BenchmarksService', () => {
       await expect(getMarketDataForUser()).resolves.toEqual({
         marketData: []
       });
+    });
+
+    it('simulates filtered buys and sells with fees at benchmark prices', async () => {
+      getPerformance.mockResolvedValue({
+        chart: [
+          { date: '2010-07-17', valueWithCurrencyEffect: 1000 },
+          { date: '2010-07-18' },
+          { date: '2010-07-19' }
+        ],
+        hasErrors: false
+      });
+      marketDataItems.mockResolvedValue([
+        { date: parseDate('2010-07-17'), marketPrice: 100 },
+        { date: parseDate('2010-07-18'), marketPrice: 110 },
+        { date: parseDate('2010-07-19'), marketPrice: 120 }
+      ]);
+      getBenchmarkTrades.mockResolvedValue([
+        {
+          date: parseDate('2010-07-18'),
+          type: 'BUY',
+          quantity: 1,
+          unitPrice: 100,
+          fee: 10,
+          currency: 'CHF'
+        },
+        {
+          date: parseDate('2010-07-19'),
+          type: 'SELL',
+          quantity: 1,
+          unitPrice: 125,
+          fee: 5,
+          currency: 'CHF'
+        }
+      ]);
+
+      const result = await getMarketDataForUser({ includeValues: true });
+
+      expect(result.hypotheticalGain).toEqual([
+        { date: '2010-07-17', value: 0 },
+        { date: '2010-07-18', value: 90 },
+        { date: '2010-07-19', value: expect.closeTo(194.090909, 5) }
+      ]);
+      expect(result.hypotheticalValue).toEqual([
+        { date: '2010-07-17', value: 1000 },
+        { date: '2010-07-18', value: 1200 },
+        { date: '2010-07-19', value: expect.closeTo(1184.090909, 5) }
+      ]);
+      expect(getBenchmarkTrades).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-id',
+          after: new Date('2010-07-18T00:00:00Z'),
+          before: new Date('2010-07-20T00:00:00Z')
+        })
+      );
+      expect(toCurrencyAtDate).toHaveBeenCalledWith(
+        110,
+        'USD',
+        'CHF',
+        parseDate('2010-07-18'),
+        { requireHistoricalRate: true }
+      );
+    });
+
+    it('uses date-specific exchange rates and does not invent missing rates', async () => {
+      getPerformance.mockResolvedValue({
+        chart: [
+          { date: '2010-07-17', valueWithCurrencyEffect: 100 },
+          { date: '2010-07-18' },
+          { date: '2010-07-19' }
+        ],
+        hasErrors: false
+      });
+      marketDataItems.mockResolvedValue([
+        { date: parseDate('2010-07-17'), marketPrice: 100 },
+        { date: parseDate('2010-07-18'), marketPrice: 100 },
+        { date: parseDate('2010-07-19'), marketPrice: 100 }
+      ]);
+      toCurrencyAtDate.mockImplementation((value, _from, _to, date) =>
+        date.getDate() === 17
+          ? value
+          : date.getDate() === 18
+            ? value * 2
+            : undefined
+      );
+
+      const result = await getMarketDataForUser({ includeValues: true });
+      expect(result.hypotheticalGain).toEqual([
+        { date: '2010-07-17', value: 0 },
+        { date: '2010-07-18', value: 100 },
+        { date: '2010-07-19', value: null }
+      ]);
+      expect(result.hypotheticalValue).toEqual([
+        { date: '2010-07-17', value: 100 },
+        { date: '2010-07-18', value: 200 },
+        { date: '2010-07-19', value: null }
+      ]);
+    });
+
+    it('marks the simulation unavailable after a missing trade price or excessive withdrawal', async () => {
+      getPerformance.mockResolvedValue({
+        chart: [
+          { date: '2010-07-17', valueWithCurrencyEffect: 100 },
+          { date: '2010-07-19' }
+        ],
+        hasErrors: false
+      });
+      marketDataItems.mockResolvedValue([
+        { date: parseDate('2010-07-17'), marketPrice: 100 },
+        { date: parseDate('2010-07-19'), marketPrice: 120 }
+      ]);
+      const sell = {
+        date: parseDate('2010-07-18'),
+        type: 'SELL',
+        quantity: 1,
+        unitPrice: 200,
+        fee: 0,
+        currency: 'CHF'
+      };
+      getBenchmarkTrades.mockResolvedValue([sell]);
+
+      const missingPrice = await getMarketDataForUser({ includeValues: true });
+      expect(missingPrice.hypotheticalGain).toEqual([
+        { date: '2010-07-17', value: 0 },
+        { date: '2010-07-19', value: null }
+      ]);
+      expect(missingPrice.hypotheticalValue).toEqual([
+        { date: '2010-07-17', value: 100 },
+        { date: '2010-07-19', value: null }
+      ]);
+
+      sell.date = parseDate('2010-07-19');
+      const excessiveWithdrawal = await getMarketDataForUser({
+        includeValues: true
+      });
+      expect(excessiveWithdrawal.hypotheticalGain).toEqual([
+        { date: '2010-07-17', value: 0 },
+        { date: '2010-07-19', value: null }
+      ]);
+      expect(excessiveWithdrawal.hypotheticalValue).toEqual([
+        { date: '2010-07-17', value: 100 },
+        { date: '2010-07-19', value: null }
+      ]);
+    });
+
+    it('does not guess when a trade exchange rate is missing', async () => {
+      getPerformance.mockResolvedValue({
+        chart: [
+          { date: '2010-07-17', valueWithCurrencyEffect: 100 },
+          { date: '2010-07-19' }
+        ],
+        hasErrors: false
+      });
+      marketDataItems.mockResolvedValue([
+        { date: parseDate('2010-07-17'), marketPrice: 100 },
+        { date: parseDate('2010-07-19'), marketPrice: 120 }
+      ]);
+      getBenchmarkTrades.mockResolvedValue([
+        {
+          date: parseDate('2010-07-19'),
+          type: 'BUY',
+          quantity: 1,
+          unitPrice: 10,
+          fee: 0,
+          currency: 'EUR'
+        }
+      ]);
+      toCurrencyAtDate.mockImplementation((value, from) =>
+        from === 'EUR' ? undefined : value
+      );
+
+      const result = await getMarketDataForUser({ includeValues: true });
+      expect(result.hypotheticalGain).toEqual([
+        { date: '2010-07-17', value: 0 },
+        { date: '2010-07-19', value: null }
+      ]);
+      expect(result.hypotheticalValue).toEqual([
+        { date: '2010-07-17', value: 100 },
+        { date: '2010-07-19', value: null }
+      ]);
+    });
+
+    it('returns a zero balance rather than unavailable for an empty portfolio', async () => {
+      getPerformance.mockResolvedValue({
+        chart: [
+          { date: '2010-07-17', valueWithCurrencyEffect: 0 },
+          { date: '2010-07-19' }
+        ],
+        hasErrors: false
+      });
+      marketDataItems.mockResolvedValue([
+        { date: parseDate('2010-07-17'), marketPrice: 100 },
+        { date: parseDate('2010-07-19'), marketPrice: 120 }
+      ]);
+
+      const result = await getMarketDataForUser({ includeValues: true });
+      expect(result.hypotheticalGain).toEqual([
+        { date: '2010-07-17', value: 0 },
+        { date: '2010-07-19', value: 0 }
+      ]);
+      expect(result.hypotheticalValue).toEqual([
+        { date: '2010-07-17', value: 0 },
+        { date: '2010-07-19', value: 0 }
+      ]);
+    });
+
+    it('marks both amounts unavailable when the opening value is missing', async () => {
+      getPerformance.mockResolvedValue({
+        chart: [{ date: '2010-07-17' }, { date: '2010-07-19' }],
+        hasErrors: false
+      });
+      marketDataItems.mockResolvedValue([
+        { date: parseDate('2010-07-17'), marketPrice: 100 },
+        { date: parseDate('2010-07-19'), marketPrice: 120 }
+      ]);
+
+      const result = await getMarketDataForUser({ includeValues: true });
+      const unavailable = [
+        { date: '2010-07-17', value: null },
+        { date: '2010-07-19', value: null }
+      ];
+      expect(result.hypotheticalGain).toEqual(unavailable);
+      expect(result.hypotheticalValue).toEqual(unavailable);
+      expect(getBenchmarkTrades).not.toHaveBeenCalled();
+    });
+
+    it('does not fetch or return hypothetical values when they are not authorized', async () => {
+      marketDataItems.mockResolvedValue([
+        { date: parseDate('2009-01-01'), marketPrice: 100 },
+        { date: parseDate('2010-07-19'), marketPrice: 120 }
+      ]);
+
+      const result = await getMarketDataForUser();
+      expect(result).not.toHaveProperty('hypotheticalGain');
+      expect(result).not.toHaveProperty('hypotheticalValue');
+      expect(getBenchmarkTrades).not.toHaveBeenCalled();
     });
   });
 });

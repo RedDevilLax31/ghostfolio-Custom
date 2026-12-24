@@ -55,6 +55,7 @@ import {
 import { OrderWithAccount } from '@ghostfolio/common/types';
 
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException
@@ -1061,6 +1062,12 @@ export class ActivitiesService {
       reuseManualAssetProfile?: boolean;
     } = {}
   ): Promise<Prisma.OrderGetPayload<{ include: { SymbolProfile: true } }>> {
+    if (data.type !== ActivityType.BUY && data.personalContribution != null) {
+      throw new BadRequestException(
+        'Personal contribution is only supported for BUY activities'
+      );
+    }
+
     const tags = data.tags ?? [];
     const prisma = options.transaction ?? this.prismaService;
 
@@ -1470,6 +1477,7 @@ export class ActivitiesService {
           feeInAssetProfileCurrency: 0,
           feeInBaseCurrency: 0,
           id: balanceItem.id,
+          personalContribution: null,
           quantity: 1,
           symbolProfileId: account.currency,
           type: ActivityType.BUY,
@@ -1547,6 +1555,84 @@ export class ActivitiesService {
         }
       }
     });
+  }
+
+  public async getGrossAcquisitionContributions({
+    draftsOnly,
+    endDate,
+    filters,
+    startDate,
+    types,
+    userCurrency,
+    userId
+  }: {
+    draftsOnly?: boolean;
+    endDate?: Date;
+    filters?: Filter[];
+    startDate?: Date;
+    types?: ActivityType[];
+    userCurrency: string;
+    userId: string;
+  }): Promise<number | null> {
+    if (types?.length && !types.includes(ActivityType.BUY)) {
+      return 0;
+    }
+
+    const where = this.getWhereClause({
+      draftsOnly,
+      endDate,
+      filters,
+      includeDrafts: true,
+      startDate,
+      types,
+      userId,
+      withExcludedAccountsAndActivities: true
+    });
+
+    const orders = await this.prismaService.order.findMany({
+      where: {
+        AND: [where, WHERE_ACTIVITY_NOT_DRAFT, { type: ActivityType.BUY }]
+      },
+      select: {
+        currency: true,
+        date: true,
+        personalContribution: true,
+        quantity: true,
+        unitPrice: true,
+        SymbolProfile: { select: { currency: true } }
+      }
+    });
+
+    const rates = new Map<string, number>();
+    let total = new Big(0);
+
+    for (const order of orders) {
+      const amount =
+        order.personalContribution == null
+          ? new Big(order.quantity).mul(order.unitPrice)
+          : new Big(order.personalContribution);
+      if (amount.eq(0)) continue;
+
+      const currency = order.currency ?? order.SymbolProfile.currency;
+      const key = `${currency}:${order.date.toISOString().slice(0, 10)}`;
+      let rate = rates.get(key);
+      if (rate === undefined) {
+        rate = await this.exchangeRateDataService.toCurrencyAtDate(
+          1,
+          currency,
+          userCurrency,
+          order.date,
+          { requireHistoricalRate: true }
+        );
+        if (rate === undefined || !Number.isFinite(rate) || rate <= 0) {
+          return null;
+        }
+        rates.set(key, rate);
+      }
+      total = total.plus(amount.mul(rate));
+    }
+
+    return total.toNumber();
   }
 
   public async getActivities({
@@ -1729,6 +1815,40 @@ export class ActivitiesService {
     return { activities, count };
   }
 
+  public async getBenchmarkTrades({
+    after,
+    before,
+    filters,
+    userId
+  }: {
+    after: Date;
+    before: Date;
+    filters?: Filter[];
+    userId: string;
+  }) {
+    const where = this.getWhereClause({
+      filters,
+      includeDrafts: false,
+      types: [ActivityType.BUY, ActivityType.SELL],
+      userId,
+      withExcludedAccountsAndActivities: false
+    });
+
+    return this.prismaService.order.findMany({
+      where: { AND: [where, { date: { gte: after, lt: before } }] },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      select: {
+        currency: true,
+        date: true,
+        fee: true,
+        quantity: true,
+        type: true,
+        unitPrice: true,
+        SymbolProfile: { select: { currency: true } }
+      }
+    });
+  }
+
   /**
    * Retrieves all activities required for the portfolio calculator, including both standard asset activities
    * and optional synthetic activities representing cash activities.
@@ -1874,6 +1994,15 @@ export class ActivitiesService {
     userId: string;
     where: Prisma.OrderWhereUniqueInput;
   }): Promise<Order> {
+    if (data.type && data.type !== ActivityType.BUY) {
+      if (data.personalContribution != null) {
+        throw new BadRequestException(
+          'Personal contribution is only supported for BUY activities'
+        );
+      }
+      data.personalContribution = null;
+    }
+
     const areTagsProvided = data.tags !== undefined;
     const tags = data.tags ?? [];
 

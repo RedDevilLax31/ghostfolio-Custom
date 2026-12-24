@@ -13,9 +13,12 @@ import type {
   BenchmarkMarketDataDetailsResponse,
   BenchmarkResponse
 } from '@ghostfolio/common/interfaces';
-import { permissions } from '@ghostfolio/common/permissions';
-import { scopes } from '@ghostfolio/common/scopes';
-import type { ImpersonationContext } from '@ghostfolio/common/types';
+import { isRestrictedView, permissions } from '@ghostfolio/common/permissions';
+import { hasScope, scopes } from '@ghostfolio/common/scopes';
+import type {
+  ImpersonationContext,
+  RequestWithUser
+} from '@ghostfolio/common/types';
 
 import {
   Body,
@@ -23,12 +26,14 @@ import {
   Delete,
   Get,
   HttpException,
+  Inject,
   Param,
   Post,
   Query,
   UseGuards,
   UseInterceptors
 } from '@nestjs/common';
+import { REQUEST } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { DataSource, SymbolProfile } from '@prisma/client';
 import { StatusCodes, getReasonPhrase } from 'http-status-codes';
@@ -42,7 +47,8 @@ export class BenchmarksController {
   public constructor(
     private readonly apiService: ApiService,
     private readonly benchmarkService: BenchmarkService,
-    private readonly benchmarksService: BenchmarksService
+    private readonly benchmarksService: BenchmarksService,
+    @Inject(REQUEST) private readonly request: RequestWithUser
   ) {}
 
   @HasPermission(permissions.accessAdminControl)
@@ -119,7 +125,8 @@ export class BenchmarksController {
   @RequiresScope(scopes.portfolioRead)
   @UseInterceptors(TransformDataSourceInRequestInterceptor)
   public async getBenchmarkMarketDataForUser(
-    @Impersonation() { userId, userSettings }: ImpersonationContext,
+    @Impersonation()
+    { scopes: impersonationScopes, userId, userSettings }: ImpersonationContext,
     @Param('dataSource') dataSource: DataSource,
     @Param('startDateString') startDateString: string,
     @Param('symbol') symbol: string,
@@ -151,6 +158,10 @@ export class BenchmarksController {
       dataSource,
       endDate,
       filters,
+      includeValues:
+        hasScope(impersonationScopes, scopes.portfolioReadValues) &&
+        !isRestrictedView(this.request.user) &&
+        this.request.user.settings.settings.viewMode !== 'ZEN',
       startDate,
       symbol,
       userId,

@@ -64,6 +64,8 @@ export class GfLineChartComponent
   @Input() benchmarkLabel = '';
   @Input() colorScheme?: ColorScheme;
   @Input() currency?: string;
+  @Input() gainCurrency?: string;
+  @Input() gainDataItems?: LineChartItem[];
   @Input() historicalDataItems: LineChartItem[] | null;
   @Input() isAnimated = false;
   @Input() isMonetary = false;
@@ -75,6 +77,7 @@ export class GfLineChartComponent
   @Input() showXAxis = false;
   @Input() showYAxis = false;
   @Input() unit: string;
+  @Input() valueDataItems?: LineChartItem[];
   @Input() yMax: number;
   @Input() yMaxLabel: string;
   @Input() yMin: number;
@@ -331,13 +334,44 @@ export class GfLineChartComponent
   }
 
   private getTooltipPluginConfiguration(): Partial<TooltipOptions<'line'>> {
+    const gainByDate = new Map(
+      this.gainDataItems?.map(({ date, value }) => [date, value])
+    );
+    const valueByDate = new Map(
+      this.valueDataItems?.map(({ date, value }) => [date, value])
+    );
+    const dates = (this.historicalDataItems ?? []).map(({ date }) => date);
+
     return getTimeSeriesTooltipOptions<'line'>({
       colorScheme: this.colorScheme,
       currency: this.currency,
+      hideMonetaryValues: () => this.presentationMode.isEnabled(),
       hideValues: () =>
         !!(this.isMonetary || this.currency) &&
         this.presentationMode.isEnabled(),
       locale: this.locale,
+      monetaryCurrency: this.gainCurrency,
+      monetarySeries: [
+        ...(this.valueDataItems
+          ? [
+              {
+                datasetIndex: 1,
+                label: $localize`Total value`,
+                showPositiveSign: false,
+                values: dates.map((date) => valueByDate.get(date))
+              }
+            ]
+          : []),
+        ...(this.gainDataItems
+          ? [
+              {
+                datasetIndex: 1,
+                label: $localize`Net change`,
+                values: dates.map((date) => gainByDate.get(date))
+              }
+            ]
+          : [])
+      ],
       unit: this.unit
     });
   }

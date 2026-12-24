@@ -1,10 +1,19 @@
 import { Prisma } from '@prisma/client';
-import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsIn, IsInt, IsOptional, Min } from 'class-validator';
 
 import { ActivitiesFilterDto } from './activities-filter.dto';
 
 export class GetActivitiesDto extends ActivitiesFilterDto {
+  @IsBoolean()
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === 'true') return true;
+    if (value === 'false') return false;
+    return value;
+  })
+  includeGrossAcquisitionContributions?: boolean;
+
   @IsInt()
   @IsOptional()
   @Min(0)

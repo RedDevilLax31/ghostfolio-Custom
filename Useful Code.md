@@ -1,15 +1,18 @@
 ## Restart Docker -HTTP 500 error
 
-systemctl --user restart docker-desktop
+check status = http://localhost:3333/api/v1/health
+
+Restart = systemctl --user restart docker-desktop
 
 ## Dev Setup
 
-Run - npm install
-Run - docker compose -f docker/docker-compose.dev.yml up -d
-Run - npm run database:setup
+npm install
+docker compose -f docker/docker-compose.dev.yml up -d
+npm run database:setup
 
-Start Server - npm run start:server
-Start Client - npm run start:client
+npm run start:server
+npm run start:client
+
 Open https://localhost:4200/en in your browser
 
 ## Failed Automatic Github upstream merge

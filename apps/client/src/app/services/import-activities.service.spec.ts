@@ -35,6 +35,33 @@ describe('ImportActivitiesService', () => {
     service = TestBed.inject(ImportActivitiesService);
   });
 
+  it('preserves zero and blank contributions when submitting selected backup activities', async () => {
+    const importJson = jest.spyOn(service, 'importJson').mockResolvedValue({
+      activities: []
+    });
+    const base = {
+      assetProfile: { currency: 'USD', dataSource: 'YAHOO', symbol: 'AAPL' },
+      currency: 'USD',
+      date: new Date('2024-01-02T00:00:00Z'),
+      fee: 0,
+      quantity: 2,
+      type: 'BUY',
+      unitPrice: 100
+    };
+
+    await service.importSelectedActivities({
+      activities: [
+        { ...base, personalContribution: 0 },
+        { ...base, personalContribution: null }
+      ] as Activity[]
+    });
+
+    expect(importJson.mock.calls[0][0].activities).toEqual([
+      expect.objectContaining({ personalContribution: 0 }),
+      expect.objectContaining({ personalContribution: null })
+    ]);
+  });
+
   it('maps Fidelity transactions and tags vested RSUs without importing the cash sweep or footer', async () => {
     const importJson = jest
       .spyOn(service, 'importJson')

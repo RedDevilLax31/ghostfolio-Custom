@@ -644,6 +644,41 @@ describe('ImportService', () => {
       expect(updateManyMarketData).not.toHaveBeenCalled();
     });
 
+    it('preserves explicit zero in preview and submission and ignores it for duplicate matching', async () => {
+      const base = {
+        ...createActivityDto({
+          dataSource: DataSource.YAHOO,
+          date: '2024-01-02T00:00:00.000Z',
+          symbol: 'AAPL',
+          type: 'BUY'
+        }),
+        personalContribution: 0
+      };
+      createActivity.mockImplementation(async (data) => ({
+        ...data,
+        id: 'created',
+        SymbolProfile: data.SymbolProfile.connectOrCreate.create
+      }));
+
+      const preview = await importActivities({
+        activitiesDto: [base],
+        isDryRun: true
+      });
+      expect(preview[0].personalContribution).toBe(0);
+
+      const imported = await importActivities({
+        activitiesDto: [base, { ...base, personalContribution: 25 }],
+        includeSkipped: true
+      });
+      expect(createActivity).toHaveBeenCalledTimes(1);
+      expect(createActivity).toHaveBeenCalledWith(
+        expect.objectContaining({ personalContribution: 0 })
+      );
+      expect(imported.find(({ error }) => error)?.error).toEqual({
+        code: 'IS_DUPLICATE'
+      });
+    });
+
     it('keeps the first same-file activity and reports later duplicates on submission', async () => {
       const base = createActivityDto({
         dataSource: DataSource.YAHOO,

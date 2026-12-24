@@ -20,6 +20,8 @@ import {
   TAG_ID_DRAFT,
   TAG_ID_DIVIDEND_REINVESTMENT
 } from '@ghostfolio/common/config';
+import { CreateOrderDto } from '@ghostfolio/common/dtos/create-order.dto';
+import { UpdateOrderDto } from '@ghostfolio/common/dtos/update-order.dto';
 import { parseDate } from '@ghostfolio/common/helper';
 import { Activity, Filter } from '@ghostfolio/common/interfaces';
 import { DateRange } from '@ghostfolio/common/types';
@@ -34,7 +36,7 @@ import {
   Type as ActivityType
 } from '@prisma/client';
 import { Big } from 'big.js';
-import { isUUID } from 'class-validator';
+import { isUUID, validateSync } from 'class-validator';
 import { endOfDay } from 'date-fns';
 
 import { ActivitiesService } from './activities.service';
@@ -62,6 +64,178 @@ describe('ActivitiesService', () => {
       null,
       null
     );
+  });
+
+  describe('personal contribution validation', () => {
+    it.each([CreateOrderDto, UpdateOrderDto])(
+      'accepts zero and null, and rejects invalid amounts or non-BUY types in %p',
+      (Dto) => {
+        const errorsFor = (value: number | null | undefined, type: string) =>
+          validateSync(
+            Object.assign(new Dto(), { personalContribution: value, type })
+          ).filter(({ property }) => property === 'personalContribution');
+
+        expect(errorsFor(undefined, 'BUY')).toHaveLength(0);
+        expect(errorsFor(null, 'BUY')).toHaveLength(0);
+        expect(errorsFor(0, 'BUY')).toHaveLength(0);
+        expect(errorsFor(12.5, 'BUY')).toHaveLength(0);
+        expect(errorsFor(-1, 'BUY')).not.toHaveLength(0);
+        expect(errorsFor(Infinity, 'BUY')).not.toHaveLength(0);
+        expect(errorsFor(0, 'SELL')).not.toHaveLength(0);
+      }
+    );
+  });
+
+  describe('getBenchmarkTrades', () => {
+    it('applies portfolio filters, excludes drafts and limits the UTC date range', async () => {
+      const findMany = jest.fn().mockResolvedValue([]);
+      const service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { order: { findMany } } as unknown as PrismaService,
+        null,
+        null
+      );
+      const after = new Date('2024-01-02T00:00:00.000Z');
+      const before = new Date('2024-01-04T00:00:00.000Z');
+
+      await service.getBenchmarkTrades({
+        after,
+        before,
+        filters: [{ id: 'account-id', type: 'ACCOUNT' }],
+        userId: 'user-id'
+      });
+
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            AND: [
+              expect.objectContaining({
+                userId: 'user-id',
+                accountId: { in: ['account-id'] },
+                type: { in: ['BUY', 'SELL'] },
+                AND: expect.arrayContaining([WHERE_ACTIVITY_NOT_DRAFT])
+              }),
+              { date: { gte: after, lt: before } }
+            ]
+          }
+        })
+      );
+    });
+  });
+
+  describe('getGrossAcquisitionContributions', () => {
+    const date = new Date('2024-01-02T00:00:00.000Z');
+    let findMany: jest.Mock;
+    let toCurrencyAtDate: jest.Mock;
+    let service: ActivitiesService;
+
+    beforeEach(() => {
+      findMany = jest.fn().mockResolvedValue([
+        {
+          currency: null,
+          date,
+          personalContribution: null,
+          quantity: 2,
+          unitPrice: 100,
+          SymbolProfile: { currency: 'USD' }
+        },
+        {
+          currency: 'EUR',
+          date,
+          personalContribution: 25,
+          quantity: 10,
+          unitPrice: 100,
+          SymbolProfile: { currency: 'USD' }
+        },
+        {
+          currency: 'EUR',
+          date,
+          personalContribution: 0,
+          quantity: 10,
+          unitPrice: 100,
+          SymbolProfile: { currency: 'USD' }
+        }
+      ]);
+      toCurrencyAtDate = jest
+        .fn()
+        .mockImplementation(async (_amount, currency) =>
+          currency === 'EUR' ? 2 : 1
+        );
+      service = new ActivitiesService(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        { toCurrencyAtDate } as unknown as ExchangeRateDataService,
+        null,
+        { order: { findMany } } as unknown as PrismaService,
+        null,
+        null
+      );
+    });
+
+    it('sums overrides and defaults with date-specific rates and excludes drafts', async () => {
+      const filters: Filter[] = [{ id: 'account-id', type: 'ACCOUNT' }];
+      await expect(
+        service.getGrossAcquisitionContributions({
+          filters,
+          types: ['BUY'],
+          userCurrency: 'USD',
+          userId: 'user-id'
+        })
+      ).resolves.toBe(250);
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            AND: [
+              expect.objectContaining({
+                userId: 'user-id',
+                accountId: { in: ['account-id'] },
+                type: { in: ['BUY'] }
+              }),
+              WHERE_ACTIVITY_NOT_DRAFT,
+              { type: 'BUY' }
+            ]
+          }
+        })
+      );
+      expect(toCurrencyAtDate).toHaveBeenCalledTimes(2);
+      expect(toCurrencyAtDate).toHaveBeenCalledWith(1, 'EUR', 'USD', date, {
+        requireHistoricalRate: true
+      });
+    });
+
+    it('reports an unavailable total instead of an incomplete conversion', async () => {
+      toCurrencyAtDate.mockResolvedValue(undefined);
+      await expect(
+        service.getGrossAcquisitionContributions({
+          userCurrency: 'USD',
+          userId: 'user-id'
+        })
+      ).resolves.toBeNull();
+    });
+
+    it('returns zero without querying when BUY is excluded by type', async () => {
+      await expect(
+        service.getGrossAcquisitionContributions({
+          types: ['SELL'],
+          userCurrency: 'USD',
+          userId: 'user-id'
+        })
+      ).resolves.toBe(0);
+      expect(findMany).not.toHaveBeenCalled();
+    });
   });
 
   describe('getActivityAssetOptions', () => {
@@ -1709,6 +1883,30 @@ describe('ActivitiesService', () => {
   });
 
   describe('updateActivity', () => {
+    it('preserves an omitted contribution, clears it explicitly or on a type change', async () => {
+      expect(
+        await getUpdatedActivityData({ userId: 'user-id' })
+      ).not.toHaveProperty('personalContribution');
+      expect(
+        await getUpdatedActivityData({
+          contribution: null,
+          userId: 'user-id'
+        })
+      ).toHaveProperty('personalContribution', null);
+      expect(
+        await getUpdatedActivityData({
+          contribution: 0,
+          userId: 'user-id'
+        })
+      ).toHaveProperty('personalContribution', 0);
+      expect(
+        await getUpdatedActivityData({
+          type: ActivityType.SELL,
+          userId: 'user-id'
+        })
+      ).toHaveProperty('personalContribution', null);
+    });
+
     it('updates the custom asset profile of the user', async () => {
       const data = await getUpdatedActivityData({ userId: 'user-id' });
 
@@ -1778,12 +1976,14 @@ describe('ActivitiesService', () => {
     );
 
     async function getUpdatedActivityData({
+      contribution,
       currency,
       dataSource = DataSource.MANUAL,
       symbol = 'GF_GOLD',
       type = ActivityType.BUY,
       userId
     }: {
+      contribution?: number | null;
       currency?: string;
       dataSource?: DataSource;
       symbol?: string;
@@ -1826,6 +2026,9 @@ describe('ActivitiesService', () => {
 
       await service.updateActivity({
         data: {
+          ...(contribution !== undefined
+            ? { personalContribution: contribution }
+            : {}),
           currency,
           type,
           assetClass: AssetClass.COMMODITY,

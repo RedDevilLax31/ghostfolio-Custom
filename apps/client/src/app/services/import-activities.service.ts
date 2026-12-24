@@ -998,6 +998,7 @@ export class ImportActivitiesService {
     currency,
     date,
     fee,
+    personalContribution,
     quantity,
     tags,
     type,
@@ -1006,6 +1007,7 @@ export class ImportActivitiesService {
   }: Activity): CreateOrderDto {
     return {
       fee,
+      personalContribution,
       quantity,
       type,
       unitPrice,

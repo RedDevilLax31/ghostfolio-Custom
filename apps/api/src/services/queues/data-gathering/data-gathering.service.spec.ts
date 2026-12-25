@@ -254,6 +254,16 @@ describe('DataGatheringService', () => {
     });
   });
 
+  describe('getBenchmarkStartDate', () => {
+    it('starts benchmark gathering one year before the earliest transaction', () => {
+      const startDate = (dataGatheringService as any).getBenchmarkStartDate(
+        parseDate('2020-06-15')
+      );
+
+      expect(startDate).toEqual(parseDate('2019-06-15'));
+    });
+  });
+
   describe('gatherSymbol', () => {
     beforeEach(() => {
       jest

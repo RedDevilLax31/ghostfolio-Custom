@@ -510,6 +510,10 @@ export class DataGatheringService {
     return min([aStartDate, subYears(new Date(), 10)]);
   }
 
+  private getBenchmarkStartDate(aStartDate: Date) {
+    return getStartOfUtcDate(subYears(aStartDate, 1));
+  }
+
   private async getHourlyAssetProfileIdentifiers(): Promise<
     AssetProfileIdentifier[]
   > {
@@ -617,7 +621,7 @@ export class DataGatheringService {
         let date = symbolProfile.activities?.[0]?.date ?? startDate;
 
         if (benchmarkAssetProfileIdMap[symbolProfile.id]) {
-          date = this.getEarliestDate(startDate);
+          date = this.getBenchmarkStartDate(startDate);
         }
 
         return {

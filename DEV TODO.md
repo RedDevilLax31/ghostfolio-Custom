@@ -79,4 +79,4 @@
 - [x] Reset admin passcode to regular password
 - [ ] encrypted backup process
 - [x] add cash contributed for gifts and RSUs
-- [ ] historical price info for market benchmarks should go back to 12/31/2012
+- [x] historical price info for market benchmarks should start one year before the earliest account transaction

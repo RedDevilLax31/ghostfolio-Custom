@@ -184,6 +184,17 @@ exports[`AppModule should keep the security of each route 1`] = `
     "interceptors": [],
     "permission": "accessAdminControl",
   },
+  "DELETE /equity-awards/:id": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInRequestInterceptor",
+      "TransformDataSourceInResponseInterceptor",
+    ],
+    "permission": "deleteActivity",
+  },
   "DELETE /platform/:id": {
     "allowDuringImpersonation": true,
     "guards": [
@@ -390,6 +401,35 @@ exports[`AppModule should keep the security of each route 1`] = `
     "interceptors": [
       "TransformDataSourceInResponseInterceptor",
       "RedactValuesInResponseInterceptor",
+    ],
+    "scopes": [
+      "activity:read",
+    ],
+  },
+  "GET /activities/:id/dividend-reinvestment-estimate": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [
+      "RedactValuesInResponseInterceptor",
+    ],
+    "permission": "createActivity",
+    "scopes": [
+      "activity:read",
+    ],
+  },
+  "GET /activities/assets": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInResponseInterceptor",
     ],
     "scopes": [
       "activity:read",
@@ -610,6 +650,26 @@ exports[`AppModule should keep the security of each route 1`] = `
     ],
     "interceptors": [],
     "permission": "enableDataProviderGhostfolio",
+  },
+  "GET /equity-awards": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInRequestInterceptor",
+      "TransformDataSourceInResponseInterceptor",
+    ],
+  },
+  "GET /equity-awards/history": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInRequestInterceptor",
+      "TransformDataSourceInResponseInterceptor",
+    ],
   },
   "GET /exchange-rate/:symbol/:dateString": {
     "guards": [
@@ -1095,6 +1155,79 @@ exports[`AppModule should keep the security of each route 1`] = `
       "activity:create",
     ],
   },
+  "POST /activities/:id/dividend-reinvestment": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInResponseInterceptor",
+      "TransformDataSourceInRequestInterceptor",
+      "RedactValuesInResponseInterceptor",
+    ],
+    "permission": "createActivity",
+    "scopes": [
+      "activity:create",
+    ],
+  },
+  "POST /activities/dividend-reinvestments/create": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [],
+    "permission": "createActivity",
+    "scopes": [
+      "activity:create",
+    ],
+  },
+  "POST /activities/dividend-reinvestments/link": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [],
+    "permission": "updateActivity",
+    "scopes": [
+      "activity:update",
+    ],
+  },
+  "POST /activities/dividend-reinvestments/review": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInRequestInterceptor",
+    ],
+    "permission": "updateActivity",
+    "scopes": [
+      "activity:update",
+    ],
+  },
+  "POST /activities/split": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+      "ImpersonationGuard",
+      "ScopeGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInRequestInterceptor",
+    ],
+    "permission": "updateActivity",
+    "scopes": [
+      "activity:update",
+    ],
+  },
   "POST /admin/gather": {
     "allowDuringImpersonation": true,
     "guards": [
@@ -1262,6 +1395,17 @@ exports[`AppModule should keep the security of each route 1`] = `
     ],
     "interceptors": [],
     "permission": "accessAdminControl",
+  },
+  "POST /equity-awards": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInRequestInterceptor",
+      "TransformDataSourceInResponseInterceptor",
+    ],
+    "permission": "createActivity",
   },
   "POST /import": {
     "guards": [
@@ -1445,6 +1589,17 @@ exports[`AppModule should keep the security of each route 1`] = `
     ],
     "interceptors": [],
     "permission": "accessAdminControl",
+  },
+  "PUT /equity-awards/:id": {
+    "guards": [
+      "AuthGuard('jwt')",
+      "HasPermissionGuard",
+    ],
+    "interceptors": [
+      "TransformDataSourceInRequestInterceptor",
+      "TransformDataSourceInResponseInterceptor",
+    ],
+    "permission": "updateActivity",
   },
   "PUT /platform/:id": {
     "allowDuringImpersonation": true,

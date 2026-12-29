@@ -402,6 +402,7 @@ describe('PortfolioService', () => {
       const cashDetails: CashDetails = {
         accounts: [
           {
+            accountType: null,
             balance: 2000,
             comment: null,
             createdAt: parseDate('2024-01-01'),
@@ -441,6 +442,7 @@ describe('PortfolioService', () => {
       quantity?: number;
     } = {}) => {
       const cashAccount: AccountWithBalance = {
+        accountType: null,
         balance: 2000,
         comment: null,
         createdAt: parseDate('2024-01-01'),

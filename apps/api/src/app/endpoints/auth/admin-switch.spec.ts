@@ -172,7 +172,8 @@ describe('administrator switching', () => {
       Object.create(AccountBalanceService.prototype) as AccountBalanceService,
       accountService,
       Object.create(ApiService.prototype) as ApiService,
-      Object.create(PortfolioService.prototype) as PortfolioService
+      Object.create(PortfolioService.prototype) as PortfolioService,
+      Object.create(PrismaService.prototype) as PrismaService
     );
 
     await controller.createAccount(

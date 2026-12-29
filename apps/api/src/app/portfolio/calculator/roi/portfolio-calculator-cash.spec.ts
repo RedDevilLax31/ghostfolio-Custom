@@ -183,6 +183,7 @@ describe('PortfolioCalculator (ROI)', () => {
       jest.spyOn(accountService, 'getCashDetails').mockResolvedValue({
         accounts: [
           {
+            accountType: null,
             balance: 0,
             comment: null,
             createdAt: parseDate('2023-12-31'),

@@ -190,6 +190,7 @@ describe('PortfolioCalculator', () => {
       jest.spyOn(accountService, 'getCashDetails').mockResolvedValue({
         accounts: [
           {
+            accountType: null,
             balance: 2000,
             comment: null,
             createdAt: parseDate('2023-12-31'),
@@ -371,6 +372,7 @@ describe('PortfolioCalculator', () => {
       jest.spyOn(accountService, 'getCashDetails').mockResolvedValue({
         accounts: [
           {
+            accountType: null,
             balance: 2000,
             comment: null,
             createdAt: parseDate('2023-12-31'),
@@ -505,6 +507,7 @@ describe('PortfolioCalculator', () => {
       jest.spyOn(accountService, 'getCashDetails').mockResolvedValue({
         accounts: [
           {
+            accountType: null,
             balance: 2000,
             comment: null,
             createdAt: parseDate('2023-12-31'),

@@ -224,7 +224,7 @@ describe('GfActivitiesPageComponent display', () => {
       const table = page.querySelector('gf-activities-table');
       expect(page.textContent).not.toContain('Gross acquisition contributions');
       expect(table).not.toBeNull();
-      expect(table['showPersonalContributionColumn']).toBeUndefined();
+      expect(table!['showPersonalContributionColumn']).toBeUndefined();
     } finally {
       onInit.mockRestore();
     }

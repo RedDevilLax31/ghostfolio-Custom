@@ -54,7 +54,7 @@ describe('ExportService', () => {
       userId: 'user-id',
       userSettings: { baseCurrency: 'USD' }
     });
-    expect(result.equityAwards[0].marketData).toEqual([
+    expect(result.equityAwards![0].marketData).toEqual([
       {
         date: '2024-01-01T00:00:00.000Z',
         marketPrice: 1,
@@ -167,11 +167,11 @@ describe('ExportService', () => {
         ])
       } as unknown as AccountService,
       { getActivities } as unknown as ActivitiesService,
-      null,
+      null!,
       {
         getTagsForUser: jest.fn().mockResolvedValue([])
       } as unknown as TagService,
-      null
+      null!
     );
 
     const result = await service.export({

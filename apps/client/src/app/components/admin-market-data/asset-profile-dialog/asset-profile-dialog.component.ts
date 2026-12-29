@@ -65,6 +65,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  inject,
   Inject,
   OnInit,
   ViewChild
@@ -115,7 +116,7 @@ import ms from 'ms';
 import { EMPTY } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
-import { AssetProfileDialogParams } from './interfaces/interfaces';
+import type { AssetProfileDialogParams } from './interfaces/interfaces';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -171,6 +172,8 @@ export class GfAssetProfileDialogComponent implements OnInit {
 
   protected assetSubClassOptions: AssetClassSelectorOption[] = [];
   protected assetProfile: AdminMarketDataDetails['assetProfile'];
+
+  private readonly formBuilder = inject(FormBuilder);
 
   protected readonly assetProfileForm = this.formBuilder.group({
     assetClass: new FormControl<AssetClass | null>(null),
@@ -331,7 +334,6 @@ export class GfAssetProfileDialogComponent implements OnInit {
       GfAssetProfileDialogComponent,
       AssetProfileIdentifier
     >,
-    private formBuilder: FormBuilder,
     private notificationService: NotificationService,
     private snackBar: MatSnackBar,
     private userService: UserService

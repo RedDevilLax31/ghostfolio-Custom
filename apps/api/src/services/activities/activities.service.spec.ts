@@ -43,7 +43,13 @@ import { Big } from 'big.js';
 import { isUUID, validateSync } from 'class-validator';
 import { endOfDay } from 'date-fns';
 
-import { ActivitiesService } from './activities.service';
+import { ActivitiesService as ActivitiesServiceClass } from './activities.service';
+
+// Lets tests pass null for unused dependencies
+const ActivitiesService = ActivitiesServiceClass as unknown as new (
+  ...args: unknown[]
+) => ActivitiesServiceClass;
+type ActivitiesService = ActivitiesServiceClass;
 
 describe('ActivitiesService', () => {
   let activitiesService: ActivitiesService;
@@ -1326,7 +1332,7 @@ describe('ActivitiesService', () => {
 
     it('rejects a changed asset before creating a buy', async () => {
       const { create, data, service } = setup();
-      data.SymbolProfile.connectOrCreate.where.dataSource_symbol.symbol =
+      data.SymbolProfile.connectOrCreate.where.dataSource_symbol!.symbol =
         'MSFT';
       await expect(
         service.createDividendReinvestmentActivity({

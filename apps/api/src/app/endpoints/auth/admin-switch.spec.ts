@@ -108,7 +108,7 @@ describe('administrator switching', () => {
   });
 
   it('uses the target identity and removes elevated permissions', async () => {
-    target.permissions.push(permissions.readMarketDataOfMarkets);
+    target.permissions!.push(permissions.readMarketDataOfMarkets);
     const request = {
       headers: {},
       method: 'POST',

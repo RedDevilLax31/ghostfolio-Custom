@@ -1,4 +1,3 @@
-import { AdminService } from '@ghostfolio/api/app/admin/admin.service';
 import { ALLOW_DURING_IMPERSONATION_KEY } from '@ghostfolio/api/decorators/allow-during-impersonation.decorator';
 import { AllowDuringImpersonation } from '@ghostfolio/api/decorators/allow-during-impersonation.decorator';
 import { HasPermission } from '@ghostfolio/api/decorators/has-permission.decorator';
@@ -32,14 +31,15 @@ import { AuthGuard } from '@nestjs/passport';
 import { StatusCodes, getReasonPhrase } from 'http-status-codes';
 
 import { UpdateUserAliasDto } from './update-user-alias.dto';
+import { UsersService } from './users.service';
 
 @AllowDuringImpersonation()
 @Controller('users')
 export class UsersController {
   public constructor(
-    private readonly adminService: AdminService,
     @Inject(REQUEST) private readonly request: RequestWithUser,
-    private readonly userService: UserService
+    private readonly userService: UserService,
+    private readonly usersService: UsersService
   ) {}
 
   @Delete(':id')
@@ -62,7 +62,7 @@ export class UsersController {
   @HasPermission(permissions.accessAdminControl)
   @UseGuards(AuthGuard('jwt'), HasPermissionGuard)
   public async getUser(@Param('id') id: string): Promise<AdminUserResponse> {
-    return this.adminService.getUser(id);
+    return this.usersService.getUser(id);
   }
 
   @Get()
@@ -72,7 +72,7 @@ export class UsersController {
     @Query('skip', new ParseIntPipe({ optional: true })) skip?: number,
     @Query('take', new ParseIntPipe({ optional: true })) take?: number
   ): Promise<AdminUsersResponse> {
-    return this.adminService.getUsers({
+    return this.usersService.getUsers({
       skip,
       take
     });
@@ -86,7 +86,7 @@ export class UsersController {
     @Param('id') id: string,
     @Body() { alias }: UpdateUserAliasDto
   ): Promise<void> {
-    await this.adminService.updateUserAlias({ alias, id });
+    await this.usersService.updateUserAlias({ alias, id });
   }
 
   @HasPermission(permissions.accessAdminControl)

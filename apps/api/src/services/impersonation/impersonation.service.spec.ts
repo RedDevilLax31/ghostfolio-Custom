@@ -324,7 +324,7 @@ describe('Impersonation service', () => {
 
     it('Refuses an access of the type PRIVATE', async () => {
       const { isActive, userId } = await createService({
-        access: { ...accessOfMcp, type: 'PRIVATE' } as unknown,
+        access: { ...accessOfMcp, type: 'PRIVATE' } as unknown as Access,
         impersonatedUser
       }).service.resolve({ impersonationId: accessId, types: ['MCP'] });
 
@@ -334,7 +334,7 @@ describe('Impersonation service', () => {
 
     it('Refuses an access of the type PUBLIC', async () => {
       const { isActive, userId } = await createService({
-        access: { ...accessOfMcp, type: 'PUBLIC' } as unknown,
+        access: { ...accessOfMcp, type: 'PUBLIC' } as unknown as Access,
         impersonatedUser
       }).service.resolve({ impersonationId: accessId, types: ['MCP'] });
 

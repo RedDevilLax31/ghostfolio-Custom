@@ -49,6 +49,7 @@ export class GfUserAccountMembershipComponent {
   protected readonly hasPermissionForSubscription: boolean;
   protected hasPermissionToCreateApiKey: boolean;
   protected hasPermissionToUpdateUserSettings: boolean;
+  protected offerExpiresAt: Date | undefined;
   protected price: number;
   protected readonly trySubscriptionMailHref = TRY_SUBSCRIPTION_MAIL_HREF;
   protected user: User;
@@ -97,6 +98,7 @@ export class GfUserAccountMembershipComponent {
           this.couponId = this.user?.subscription?.offer?.couponId;
           this.durationExtension =
             this.user?.subscription?.offer?.durationExtension;
+          this.offerExpiresAt = this.user?.subscription?.offer?.expiresAt;
           this.price = this.user?.subscription?.offer?.price;
           this.priceId = this.user?.subscription?.offer?.priceId;
 
@@ -116,6 +118,9 @@ export class GfUserAccountMembershipComponent {
           this.notificationService.alert({
             title: error.message
           });
+
+          // Reload the user to get the current offer
+          this.userService.get(true).subscribe();
 
           return EMPTY;
         }),

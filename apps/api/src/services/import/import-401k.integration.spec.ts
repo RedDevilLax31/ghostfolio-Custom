@@ -1,5 +1,5 @@
-import { ExportService } from '@ghostfolio/api/app/endpoints/export/export.service';
-import { ActivitiesService } from '@ghostfolio/api/services/activities/activities.service';
+import { ExportService as ExportServiceClass } from '@ghostfolio/api/app/endpoints/export/export.service';
+import { ActivitiesService as ActivitiesServiceClass } from '@ghostfolio/api/services/activities/activities.service';
 import { ConfigurationService } from '@ghostfolio/api/services/configuration/configuration.service';
 import { DataProviderService } from '@ghostfolio/api/services/data-provider/data-provider.service';
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
@@ -21,15 +21,24 @@ import { validate } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 
 import { ImportDataDto } from './import-data.dto';
-import { ImportService } from './import.service';
+import { ImportService as ImportServiceClass } from './import.service';
+
+// Lets tests pass null for unused dependencies
+type Loose<T> = new (...args: unknown[]) => T;
+const ActivitiesService =
+  ActivitiesServiceClass as unknown as Loose<ActivitiesServiceClass>;
+const ExportService =
+  ExportServiceClass as unknown as Loose<ExportServiceClass>;
+const ImportService =
+  ImportServiceClass as unknown as Loose<ImportServiceClass>;
 
 const databaseUrl = process.env.TEST_401K_DATABASE_URL;
 const describeDatabase = databaseUrl ? describe : describe.skip;
 
 describeDatabase('401(k) import with PostgreSQL', () => {
   let prisma: PrismaService;
-  let service: ImportService;
-  let activitiesService: ActivitiesService;
+  let service: ImportServiceClass;
+  let activitiesService: ActivitiesServiceClass;
   let userId: string;
   let traditional: string;
   let roth: string;
@@ -37,7 +46,7 @@ describeDatabase('401(k) import with PostgreSQL', () => {
   let refreshProxy: jest.Mock;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl);
+    const url = new URL(databaseUrl!);
     if (url.hostname !== '127.0.0.1' || url.pathname !== '/ghostfolio_test') {
       throw new Error(
         'TEST_401K_DATABASE_URL must point to a disposable local ghostfolio_test database'
@@ -515,7 +524,7 @@ describeDatabase('401(k) import with PostgreSQL', () => {
       isPlan401kNavOnly: true
     });
     expect(await validate(request, { whitelist: true })).toEqual([]);
-    expect(request.assetProfiles[0].plan401k).toMatchObject({
+    expect(request.assetProfiles![0].plan401k).toMatchObject({
       proxySymbol: 'IWV',
       estimates: [expect.objectContaining({ marketPrice: 11 })]
     });
@@ -544,6 +553,7 @@ describeDatabase('401(k) import with PostgreSQL', () => {
       isPlan401k: false,
       activitiesDto: backup.activities.map((activity) => ({
         ...activity,
+        currency: activity.currency!,
         accountId: destinationAccount,
         tags: []
       })),
@@ -552,7 +562,7 @@ describeDatabase('401(k) import with PostgreSQL', () => {
           currency,
           dataSource,
           marketData,
-          name,
+          name: name!,
           plan401k,
           symbol
         })
@@ -604,13 +614,13 @@ describeDatabase('401(k) import with PostgreSQL', () => {
     ).toBe(1);
     const conflicting = structuredClone(duplicateRestore);
     const observation =
-      conflicting.assetProfilesWithMarketDataDto[0].plan401k.observations[0];
+      conflicting.assetProfilesWithMarketDataDto[0].plan401k!.observations[0];
     observation.marketPrice = 99;
     const matchingPrice =
       conflicting.assetProfilesWithMarketDataDto[0].marketData.find(
         (item) => item.date === observation.date
       );
-    matchingPrice.marketPrice = 99;
+    matchingPrice!.marketPrice = 99;
     await expect(service.import(conflicting)).rejects.toThrow(
       'conflicts with an existing price'
     );
@@ -691,10 +701,10 @@ describeDatabase('401(k) import with PostgreSQL', () => {
     const mismatchBackup = structuredClone(restore);
     mismatchBackup.assetProfilesWithMarketDataDto[0].marketData.find((item) =>
       item.date.startsWith('2024-01-01')
-    ).marketPrice = 99;
+    )!.marketPrice = 99;
     mismatchBackup.assetProfilesWithMarketDataDto[0].marketData.find((item) =>
       item.date.startsWith('2024-01-03')
-    ).marketPrice = 42;
+    )!.marketPrice = 42;
     await service.import({
       ...mismatchBackup,
       activitiesDto: mismatchBackup.activitiesDto.map((activity) => ({
@@ -709,10 +719,10 @@ describeDatabase('401(k) import with PostgreSQL', () => {
         plan401kFund: { include: { observations: true, estimates: true } }
       }
     });
-    expect(mismatchProfile.plan401kFund.observations).toEqual(
+    expect(mismatchProfile.plan401kFund!.observations).toEqual(
       expect.arrayContaining([expect.objectContaining({ marketPrice: 10 })])
     );
-    expect(mismatchProfile.plan401kFund.estimates).toEqual([
+    expect(mismatchProfile.plan401kFund!.estimates).toEqual([
       expect.objectContaining({ marketPrice: 11 })
     ]);
     expect(

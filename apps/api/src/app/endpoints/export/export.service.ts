@@ -87,14 +87,13 @@ export class ExportService {
       };
     }
 
-    const isFilteredExport = Boolean(
-      activityIds?.length ||
-      activityTypes?.length ||
-      draftsOnly ||
-      filters?.length ||
-      endDate ||
-      startDate
-    );
+    const isFilteredExport =
+      (activityIds?.length ?? 0) > 0 ||
+      (activityTypes?.length ?? 0) > 0 ||
+      (filters?.length ?? 0) > 0 ||
+      Boolean(draftsOnly) ||
+      Boolean(endDate) ||
+      Boolean(startDate);
 
     const equityAwards =
       includeEquityAwards && !isFilteredExport

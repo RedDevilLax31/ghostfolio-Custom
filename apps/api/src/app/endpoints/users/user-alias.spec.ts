@@ -1,4 +1,3 @@
-import { AdminService } from '@ghostfolio/api/app/admin/admin.service';
 import { isAllowedAdminSwitchRequest } from '@ghostfolio/api/app/endpoints/auth/admin-switch-policy';
 import { ALLOW_DURING_IMPERSONATION_KEY } from '@ghostfolio/api/decorators/allow-during-impersonation.decorator';
 import { HAS_PERMISSION_KEY } from '@ghostfolio/api/decorators/has-permission.decorator';
@@ -17,6 +16,7 @@ import { validateSync } from 'class-validator';
 
 import { UpdateUserAliasDto } from './update-user-alias.dto';
 import { UsersController } from './users.controller';
+import { UsersService } from './users.service';
 
 describe('user aliases', () => {
   it('trims aliases, permits clearing and enforces the 25-character boundary', () => {
@@ -82,9 +82,9 @@ describe('user aliases', () => {
 
   it('clears aliases and maps only expected database failures', async () => {
     const update = jest.fn().mockResolvedValue({});
-    const service = Object.assign(Object.create(AdminService.prototype), {
+    const service = Object.assign(Object.create(UsersService.prototype), {
       prismaService: { user: { update } }
-    }) as AdminService;
+    }) as UsersService;
 
     await service.updateUserAlias({ alias: '', id: 'target' });
     expect(update).toHaveBeenCalledWith({
@@ -127,12 +127,13 @@ describe('user aliases', () => {
         subscriptions: []
       }
     ]);
-    const service = Object.assign(Object.create(AdminService.prototype), {
+    const service = Object.assign(Object.create(UsersService.prototype), {
       configurationService: { get: () => false },
-      prismaService: {
-        user: { count: jest.fn().mockResolvedValue(1), findMany }
+      prismaService: { user: { findMany } },
+      userService: {
+        countUsersWithAnalytics: jest.fn().mockResolvedValue(1)
       }
-    }) as AdminService;
+    }) as UsersService;
 
     expect((await service.getUsers({})).users[0].alias).toBe('Family');
     expect((await service.getUser('target')).alias).toBe('Family');
@@ -166,7 +167,7 @@ describe('user aliases', () => {
       propertyService: { getByKey: jest.fn().mockResolvedValue(null) }
     }) as UserService;
 
-    expect((await service.user({ id: 'target' })).alias).toBe('Family');
+    expect((await service.user({ id: 'target' }))?.alias).toBe('Family');
   });
 
   it('returns the authenticated alias, not a shared portfolio owner alias', async () => {
@@ -190,7 +191,7 @@ describe('user aliases', () => {
       id: 'actor',
       permissions: [],
       settings: { settings: {} }
-    } as UserWithSettings;
+    } as unknown as UserWithSettings;
 
     const result = await service.getUser({
       impersonationUserId: 'owner',

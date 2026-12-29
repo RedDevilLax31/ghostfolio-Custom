@@ -550,7 +550,7 @@ describe('ImportActivitiesService', () => {
             error: { code: 'IS_DUPLICATE' }
           },
           { ...activities[0], id: 'dividend', importIndex: 0 }
-        ] as Activity[]
+        ] as unknown as Activity[]
       }));
 
     const result = await service.importXlsx({
@@ -621,7 +621,7 @@ describe('ImportActivitiesService', () => {
           ...activity,
           id: `${index}`,
           importIndex: index
-        })) as Activity[]
+        })) as unknown as Activity[]
       }));
 
     const result = await service.importXlsx({

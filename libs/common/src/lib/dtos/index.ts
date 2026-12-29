@@ -27,12 +27,13 @@ import {
 import { HoldingDto } from './holding.dto';
 import { LinkDividendReinvestmentsDto } from './link-dividend-reinvestments.dto';
 import { MergeAssetProfileDto } from './merge-asset-profile.dto';
+import { OAuthAuthorizeConsentDto } from './oauth-authorize-consent.dto';
+import { OAuthAuthorizePreviewDto } from './oauth-authorize-preview.dto';
 import { ScraperConfigurationDto } from './scraper-configuration.dto';
 import { SectorDto } from './sector.dto';
 import { TransferBalanceDto } from './transfer-balance.dto';
 import { UpdateAccessDto } from './update-access.dto';
 import { UpdateAccountDto } from './update-account.dto';
-import { UpdateAssetProfileDataDto } from './update-asset-profile-data.dto';
 import { UpdateAssetProfileDto } from './update-asset-profile.dto';
 import { UpdateBulkMarketDataDto } from './update-bulk-market-data.dto';
 import { UpdateMarketDataDto } from './update-market-data.dto';
@@ -71,12 +72,13 @@ export {
   EquityAwardVestingDto,
   HoldingDto,
   MergeAssetProfileDto,
+  OAuthAuthorizeConsentDto,
+  OAuthAuthorizePreviewDto,
   ScraperConfigurationDto,
   SectorDto,
   TransferBalanceDto,
   UpdateAccessDto,
   UpdateAccountDto,
-  UpdateAssetProfileDataDto,
   UpdateAssetProfileDto,
   UpdateBulkMarketDataDto,
   UpdateMarketDataDto,

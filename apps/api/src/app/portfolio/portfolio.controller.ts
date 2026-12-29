@@ -46,6 +46,7 @@ import {
   HttpException,
   Inject,
   Param,
+  ParseEnumPipe,
   Put,
   Query,
   UseInterceptors,
@@ -358,7 +359,8 @@ export class PortfolioController {
   @RequiresScope(scopes.portfolioRead)
   public async getHolding(
     @Impersonation() { userId }: ImpersonationContext,
-    @Param('dataSource') dataSource: DataSource,
+    @Param('dataSource', new ParseEnumPipe(DataSource))
+    dataSource: DataSource,
     @Param('symbol') symbol: string
   ): Promise<PortfolioHoldingResponse> {
     const holding = await this.portfolioService.getHolding({
@@ -655,7 +657,8 @@ export class PortfolioController {
   public async updateHoldingTags(
     @Body() data: UpdateHoldingTagsDto,
     @Impersonation() { userId }: ImpersonationContext,
-    @Param('dataSource') dataSource: DataSource,
+    @Param('dataSource', new ParseEnumPipe(DataSource))
+    dataSource: DataSource,
     @Param('symbol') symbol: string
   ): Promise<void> {
     const holding = await this.portfolioService.getHolding({

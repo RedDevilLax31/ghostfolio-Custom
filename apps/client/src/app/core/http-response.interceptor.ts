@@ -1,4 +1,5 @@
 import { ImpersonationStorageService } from '@ghostfolio/client/services/impersonation-storage.service';
+import { OAuthReturnUrlService } from '@ghostfolio/client/services/oauth-return-url.service';
 import { TokenStorageService } from '@ghostfolio/client/services/token-storage.service';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
 import { WebAuthnService } from '@ghostfolio/client/services/web-authn.service';
@@ -36,6 +37,7 @@ export class HttpResponseInterceptor implements HttpInterceptor {
   private readonly impersonationStorageService = inject(
     ImpersonationStorageService
   );
+  private readonly oauthReturnUrlService = inject(OAuthReturnUrlService);
   private readonly router = inject(Router);
   private readonly snackBar = inject(MatSnackBar);
   private readonly tokenStorageService = inject(TokenStorageService);
@@ -148,6 +150,7 @@ export class HttpResponseInterceptor implements HttpInterceptor {
             }
 
             if (this.webAuthnService.isEnabled()) {
+              this.oauthReturnUrlService.save(this.router.url);
               this.router.navigate(internalRoutes.webauthn.routerLink);
             } else {
               this.userService.signOut();

@@ -7,7 +7,7 @@ import {
   TAG_ID_DIVIDEND_REINVESTMENT
 } from '@ghostfolio/common/config';
 import { CreateOrderDto, UpdateOrderDto } from '@ghostfolio/common/dtos';
-import { getStringOrNull } from '@ghostfolio/common/helper';
+import { getStringOrNull, isCashPosition } from '@ghostfolio/common/helper';
 import {
   AssetClassSelectorOption,
   LookupItem
@@ -158,7 +158,7 @@ export class GfCreateOrUpdateActivityDialogComponent {
       .subscribe(({ holdings }) => {
         this.defaultLookupItems = holdings
           .filter(({ assetProfile }) => {
-            return !['CASH'].includes(assetProfile.assetSubClass);
+            return !isCashPosition(assetProfile);
           })
           .sort((a, b) => {
             return (a.assetProfile.name ?? '').localeCompare(

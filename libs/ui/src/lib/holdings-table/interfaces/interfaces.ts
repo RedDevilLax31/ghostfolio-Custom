@@ -5,7 +5,6 @@ export interface HoldingsTableItem
     Pick<
       PortfolioPosition,
       | 'allocationInPercentage'
-      | 'assetProfile'
       | 'dateOfFirstActivity'
       | 'netPerformancePercentWithCurrencyEffect'
     >,
@@ -17,4 +16,12 @@ export interface HoldingsTableItem
         | 'quantity'
         | 'valueInBaseCurrency'
       >
-    > {}
+    > {
+  assetProfile: Omit<
+    PortfolioPosition['assetProfile'],
+    'assetClass' | 'assetSubClass'
+  > &
+    Partial<
+      Pick<PortfolioPosition['assetProfile'], 'assetClass' | 'assetSubClass'>
+    >;
+}

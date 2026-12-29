@@ -9,8 +9,6 @@ export interface PortfolioPosition {
   allocationInPercentage: number;
   assetProfile: Pick<
     EnhancedAssetProfile,
-    | 'assetClass'
-    | 'assetSubClass'
     | 'countries'
     | 'currency'
     | 'dataSource'
@@ -20,10 +18,11 @@ export interface PortfolioPosition {
     | 'sectors'
     | 'symbol'
     | 'url'
-  > & {
-    assetClassLabel?: string;
-    assetSubClassLabel?: string;
-  };
+  > &
+    Partial<Pick<EnhancedAssetProfile, 'assetClass' | 'assetSubClass'>> & {
+      assetClassLabel?: string;
+      assetSubClassLabel?: string;
+    };
   dateOfFirstActivity: Date;
   dividend: number;
   grossPerformance: number;

@@ -599,6 +599,9 @@ export class DataGatheringService {
       await this.prismaService.symbolProfile.findMany({
         orderBy: [{ symbol: 'asc' }],
         select: {
+          _count: {
+            select: { watchedBy: true }
+          },
           activities: {
             orderBy: [{ date: 'asc' }],
             select: { date: true },
@@ -622,6 +625,8 @@ export class DataGatheringService {
 
         if (benchmarkAssetProfileIdMap[symbolProfile.id]) {
           date = this.getBenchmarkStartDate(startDate);
+        } else if (symbolProfile._count.watchedBy > 0) {
+          date = this.getEarliestDate(startDate);
         }
 
         return {

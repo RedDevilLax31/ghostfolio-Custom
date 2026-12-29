@@ -2,8 +2,8 @@ import {
   activityDummyData,
   assetProfileDummyData
 } from '@ghostfolio/api/app/portfolio/calculator/portfolio-calculator-test-utils';
+import { parseRequiredDate } from '@ghostfolio/api/helper/date.test-utils';
 import * as commonHelper from '@ghostfolio/common/helper';
-import { parseDate } from '@ghostfolio/common/helper';
 import { Activity } from '@ghostfolio/common/interfaces';
 
 import { AssetProfileSplit, DataSource } from '@prisma/client';
@@ -89,7 +89,10 @@ function createActivity(date: string): Activity {
       dataSource: DataSource.YAHOO,
       symbol: 'AAPL'
     },
-    date: parseDate(date),
+    date: parseRequiredDate(date),
+    fee: 0,
+    feeInAssetProfileCurrency: 0,
+    feeInBaseCurrency: 0,
     quantity: 10,
     type: 'BUY',
     unitPrice: 100,

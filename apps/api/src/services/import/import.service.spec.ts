@@ -7,6 +7,7 @@ import { ConfigurationService } from '@ghostfolio/api/services/configuration/con
 import { DataProviderService } from '@ghostfolio/api/services/data-provider/data-provider.service';
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
+import { PlatformService } from '@ghostfolio/api/services/platform/platform.service';
 import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
 import { DataGatheringService } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.service';
 import { SymbolProfileService } from '@ghostfolio/api/services/symbol-profile/symbol-profile.service';
@@ -79,6 +80,10 @@ describe('ImportService', () => {
         } = {};
 
         for (const { currency, dataSource, symbol } of activitiesDto) {
+          if (!dataSource) {
+            throw new Error(`Expected dataSource for ${symbol}`);
+          }
+
           assetProfiles[getAssetProfileIdentifier({ dataSource, symbol })] ??= {
             currency,
             dataSource,
@@ -100,7 +105,7 @@ describe('ImportService', () => {
         emitActivityCreated: jest.fn(),
         getActivities
       } as unknown as ActivitiesService,
-      null,
+      {} as ApiService,
       {
         get: (key: keyof typeof configuration) => {
           return configuration[key];
@@ -119,7 +124,7 @@ describe('ImportService', () => {
         marketDataItems: getMarketDataItems
       } as unknown as MarketDataService,
       { getPlatforms: jest.fn().mockResolvedValue([]) } as never,
-      null,
+      {} as PortfolioService,
       {
         add: addSymbolProfile,
         getCustomSymbolProfilesByNames,
@@ -168,15 +173,15 @@ describe('ImportService', () => {
   describe('getDividends', () => {
     it('returns no dividends if another request fails while the dividends are loading', async () => {
       const service = new ImportService(
-        null,
+        {} as AccountService,
         {
           getActivities: jest.fn().mockRejectedValue(new Error())
         } as unknown as ActivitiesService,
         {
           buildFiltersFromQueryParams: jest.fn().mockReturnValue([])
         } as unknown as ApiService,
-        null,
-        null,
+        {} as ConfigurationService,
+        {} as DataGatheringService,
         {
           getDividends: jest.fn(() => {
             return new Promise((resolve) => {
@@ -186,9 +191,9 @@ describe('ImportService', () => {
             });
           })
         } as unknown as DataProviderService,
-        null,
-        null,
-        null,
+        {} as ExchangeRateDataService,
+        {} as MarketDataService,
+        {} as PlatformService,
         {
           getAccountsWithAggregations: jest
             .fn()
@@ -201,10 +206,10 @@ describe('ImportService', () => {
         {
           getSymbolProfiles: jest.fn().mockResolvedValue([])
         } as unknown as SymbolProfileService,
-        null,
-        null,
-        null,
-        null
+        {} as TagService,
+        {} as EquityAwardsService,
+        {} as PrismaService,
+        {} as never
       );
 
       await expect(

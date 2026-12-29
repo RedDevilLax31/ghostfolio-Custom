@@ -64,7 +64,7 @@ export function restrictAdminSwitchPermissions(user: UserWithSettings) {
     permissions.updateOwnAccessToken
   ];
 
-  user.permissions = user.permissions.filter(
+  user.permissions = user.permissions!.filter(
     (permission) => !protectedPermissions.includes(permission)
   );
 }

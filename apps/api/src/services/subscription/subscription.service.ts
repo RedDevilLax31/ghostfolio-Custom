@@ -53,32 +53,13 @@ export class SubscriptionService {
     priceId: string;
     user: UserWithSettings;
   }): Promise<CreateStripeCheckoutSessionResponse> {
-    if (!priceId) {
+    const subscriptionOffer = user.subscription?.offer;
+
+    if (!priceId || subscriptionOffer?.priceId !== priceId) {
       throw new BadRequestException('Invalid priceId');
     }
 
-    const subscriptionOffers: {
-      [offer in SubscriptionOfferKey]: SubscriptionOffer;
-    } =
-      (await this.propertyService.getByKey<any>(PROPERTY_STRIPE_CONFIG)) ?? {};
-
-    const subscriptionOffersForPrice = Object.values(subscriptionOffers).filter(
-      (subscriptionOffer) => {
-        return subscriptionOffer.priceId === priceId;
-      }
-    );
-
-    if (subscriptionOffersForPrice.length === 0) {
-      throw new BadRequestException('Invalid priceId');
-    }
-
-    const subscriptionOffer = subscriptionOffersForPrice.find(
-      (subscriptionOffer) => {
-        return subscriptionOffer.couponId === couponId;
-      }
-    );
-
-    if (!subscriptionOffer) {
+    if (subscriptionOffer.couponId !== couponId) {
       throw new BadRequestException('Invalid couponId');
     }
 
@@ -91,7 +72,7 @@ export class SubscriptionService {
         client_reference_id: user.id,
         line_items: [
           {
-            price: priceId,
+            price: subscriptionOffer.priceId,
             quantity: 1
           }
         ],
@@ -103,10 +84,10 @@ export class SubscriptionService {
         )}/api/v1/subscription/stripe/callback?checkoutSessionId={CHECKOUT_SESSION_ID}`
       };
 
-    if (couponId) {
+    if (subscriptionOffer.couponId) {
       stripeCheckoutSessionCreateParams.discounts = [
         {
-          coupon: couponId
+          coupon: subscriptionOffer.couponId
         }
       ];
     }
@@ -224,11 +205,11 @@ export class SubscriptionService {
 
       let offerKey: SubscriptionOfferKey = price ? 'renewal' : 'default';
 
-      if (createdAt && isBefore(createdAt, parseDate('2023-01-01'))) {
+      if (createdAt && isBefore(createdAt, parseDate('2023-01-01')!)) {
         offerKey = 'renewal-early-bird-2023';
-      } else if (createdAt && isBefore(createdAt, parseDate('2024-01-01'))) {
+      } else if (createdAt && isBefore(createdAt, parseDate('2024-01-01')!)) {
         offerKey = 'renewal-early-bird-2024';
-      } else if (createdAt && isBefore(createdAt, parseDate('2025-12-01'))) {
+      } else if (createdAt && isBefore(createdAt, parseDate('2025-12-01')!)) {
         offerKey = 'renewal-early-bird-2025';
       }
 
@@ -237,9 +218,9 @@ export class SubscriptionService {
       });
 
       return {
+        offer,
         subscribedAt,
         expiresAt: isBefore(new Date(), expiresAt) ? expiresAt : undefined,
-        offer: offer,
         type: isBefore(new Date(), expiresAt)
           ? SubscriptionType.Premium
           : SubscriptionType.Basic
@@ -250,7 +231,7 @@ export class SubscriptionService {
       });
 
       return {
-        offer: offer,
+        offer,
         type: SubscriptionType.Basic
       };
     }

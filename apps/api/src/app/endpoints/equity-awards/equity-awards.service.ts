@@ -100,11 +100,11 @@ export class EquityAwardsService {
             : historical;
         const hasHistoricalPrice =
           Number.isFinite(latestHistorical?.marketPrice) &&
-          latestHistorical.marketPrice >= 0;
+          latestHistorical!.marketPrice >= 0;
         const price = hasQuote
           ? quotePrice
           : hasHistoricalPrice
-            ? latestHistorical.marketPrice
+            ? latestHistorical!.marketPrice
             : null;
         const adjusted = award.adjustments
           .filter(({ date }) => date.toISOString().slice(0, 10) <= today)
@@ -115,7 +115,7 @@ export class EquityAwardsService {
             : new Big(award.quantity).minus(adjusted).toNumber();
         const expired =
           award.type === EquityAwardType.OPTION &&
-          award.expirationDate.toISOString().slice(0, 10) < today;
+          award.expirationDate!.toISOString().slice(0, 10) < today;
         const value =
           expired || remaining === 0
             ? 0
@@ -125,7 +125,7 @@ export class EquityAwardsService {
                   .times(
                     award.type === EquityAwardType.RSU
                       ? price
-                      : Math.max(price - award.strikePrice, 0)
+                      : Math.max(price - award.strikePrice!, 0)
                   )
                   .toNumber();
 
@@ -134,7 +134,7 @@ export class EquityAwardsService {
           remaining,
           expired,
           marketPrice: price,
-          priceDate: hasHistoricalPrice ? latestHistorical.date : null,
+          priceDate: hasHistoricalPrice ? latestHistorical!.date : null,
           priceSource: hasQuote
             ? 'QUOTE'
             : hasHistoricalPrice
@@ -255,7 +255,7 @@ export class EquityAwardsService {
             ? null
             : award.type === EquityAwardType.RSU
               ? baselinePrice
-              : Math.max(baselinePrice - award.strikePrice, 0);
+              : Math.max(baselinePrice - award.strikePrice!, 0);
         const adjustments = [...award.adjustments].sort(
           (a, b) => a.date.getTime() - b.date.getTime()
         );
@@ -274,7 +274,7 @@ export class EquityAwardsService {
             const remaining = new Big(award.quantity).minus(adjusted);
             const expired =
               award.type === EquityAwardType.OPTION &&
-              date > award.expirationDate;
+              date > award.expirationDate!;
             const price =
               pricesByDay.get(
                 `${identifier}:${date.toISOString().slice(0, 10)}`
@@ -285,7 +285,7 @@ export class EquityAwardsService {
                 ? null
                 : award.type === EquityAwardType.RSU
                   ? price
-                  : Math.max(price - award.strikePrice, 0);
+                  : Math.max(price - award.strikePrice!, 0);
             const value = remaining.eq(0)
               ? 0
               : unitValue === null
@@ -398,7 +398,7 @@ export class EquityAwardsService {
         data.type === EquityAwardType.OPTION ? data.strikePrice : null,
       expirationDate:
         data.type === EquityAwardType.OPTION
-          ? this.date(data.expirationDate)
+          ? this.date(data.expirationDate!)
           : null,
       comment: data.comment?.trim() || null,
       accountId: data.accountId || null,
@@ -546,7 +546,7 @@ export class EquityAwardsService {
         ...data.adjustments.filter(
           ({ type }) => type === EquityAwardAdjustmentType.EXERCISED
         )
-      ].some(({ date }) => this.date(date) > this.date(data.expirationDate))
+      ].some(({ date }) => this.date(date) > this.date(data.expirationDate!))
     ) {
       throw new BadRequestException(
         'Option vesting and exercise cannot follow expiration'

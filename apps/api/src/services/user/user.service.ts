@@ -153,8 +153,9 @@ export class UserService {
       activitiesGroupedByType[0]?._min.date ?? new Date();
 
     const resolvedUserSettings = resolveUserSettings({
-      impersonationUserSettings: impersonationUser?.settings?.settings,
-      userSettings: settings.settings
+      impersonationUserSettings: impersonationUser?.settings
+        ?.settings as UserSettings,
+      userSettings: settings.settings as UserSettings
     });
 
     let referralPartners: ReferralPartner[] = [];
@@ -223,7 +224,7 @@ export class UserService {
         baseCurrency: resolvedUserSettings.baseCurrency ?? DEFAULT_CURRENCY,
         locale: resolvedUserSettings.locale ?? locale
       },
-      subscription: subscription
+      subscription: subscription as IUser['subscription']
     };
   }
 
@@ -324,7 +325,7 @@ export class UserService {
       id,
       provider,
       role,
-      settings: settings,
+      settings: settings as UserWithSettings['settings'],
       thirdPartyId,
       updatedAt,
       dataProviderGhostfolioDailyRequests:
@@ -489,11 +490,14 @@ export class UserService {
           permissions.deleteOwnUser
         );
 
-        // Reset offer
-        user.subscription.offer.coupon = undefined;
-        user.subscription.offer.couponId = undefined;
-        user.subscription.offer.durationExtension = undefined;
-        user.subscription.offer.label = undefined;
+        // Reset offer (createStripeCheckoutSession() in SubscriptionService
+        // validates the checkout against this offer)
+        if (user.subscription.offer) {
+          user.subscription.offer.coupon = undefined;
+          user.subscription.offer.couponId = undefined;
+          user.subscription.offer.durationExtension = undefined;
+          user.subscription.offer.label = undefined;
+        }
       }
 
       if (

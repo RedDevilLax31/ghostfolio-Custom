@@ -41,8 +41,8 @@ export class SymbolService {
     includeHistoricalData?: number;
     useIntradayData?: boolean;
   }): Promise<SymbolItem | undefined> {
-    let currency: string;
-    let marketPrice: number;
+    let currency: string | undefined;
+    let marketPrice: number | undefined;
 
     if (useIntradayData) {
       const latestMarketData = await this.marketDataService.getLatest({
@@ -60,7 +60,11 @@ export class SymbolService {
         quotes[getAssetProfileIdentifier(dataGatheringItem)] ?? {});
     }
 
-    if (dataGatheringItem.dataSource && marketPrice >= 0) {
+    if (
+      dataGatheringItem.dataSource &&
+      marketPrice !== undefined &&
+      marketPrice >= 0
+    ) {
       let historicalData: HistoricalDataItem[] = [];
 
       if (includeHistoricalData && includeHistoricalData > 0) {
@@ -168,10 +172,10 @@ export class SymbolService {
       fearAndGreedIndex: {
         CRYPTOCURRENCIES: {
           ...marketDataFearAndGreedIndexCryptocurrencies
-        },
+        } as SymbolItem,
         STOCKS: {
           ...marketDataFearAndGreedIndexStocks
-        }
+        } as SymbolItem
       }
     };
   }

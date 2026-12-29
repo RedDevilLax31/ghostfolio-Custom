@@ -1,8 +1,14 @@
 import { PortfolioService } from '@ghostfolio/api/app/portfolio/portfolio.service';
+import { parseRequiredDate } from '@ghostfolio/api/helper/date.test-utils';
 import { ActivitiesService } from '@ghostfolio/api/services/activities/activities.service';
 import { BenchmarkService } from '@ghostfolio/api/services/benchmark/benchmark.service';
+import { DataProviderService } from '@ghostfolio/api/services/data-provider/data-provider.service';
 import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-data/exchange-rate-data.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
+import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
+import { PropertyService } from '@ghostfolio/api/services/property/property.service';
+import { RedisCacheService } from '@ghostfolio/api/services/redis-cache/redis-cache.service';
+import { SymbolProfileService } from '@ghostfolio/api/services/symbol-profile/symbol-profile.service';
 import { SymbolService } from '@ghostfolio/api/services/symbol/symbol.service';
 import { parseDate } from '@ghostfolio/common/helper';
 
@@ -37,7 +43,14 @@ describe('BenchmarksService', () => {
     toCurrencyAtDate = jest.fn().mockImplementation((value) => value);
 
     benchmarksService = new BenchmarksService(
-      new BenchmarkService(null, null, null, null, null, null),
+      new BenchmarkService(
+        {} as DataProviderService,
+        {} as MarketDataService,
+        {} as PrismaService,
+        {} as PropertyService,
+        {} as RedisCacheService,
+        {} as SymbolProfileService
+      ),
       {
         getExchangeRatesByCurrency,
         toCurrencyAtDate
@@ -59,7 +72,7 @@ describe('BenchmarksService', () => {
         includeValues,
         dataSource: DataSource.COINGECKO,
         dateRange: 'max',
-        startDate: parseDate('2009-01-02'),
+        startDate: parseRequiredDate('2009-01-02'),
         symbol: 'bitcoin',
         userId: 'user-id',
         userSettings: { baseCurrency: 'CHF' }

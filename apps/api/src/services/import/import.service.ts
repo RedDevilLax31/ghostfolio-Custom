@@ -296,7 +296,7 @@ export class ImportService {
   }
 
   private async importInternal({
-    accountsWithBalancesDto,
+    accountsWithBalancesDto = [],
     activitiesDto,
     assetProfilesWithMarketDataDto,
     equityAwardsDto = [],
@@ -304,8 +304,8 @@ export class ImportService {
     isDryRun = false,
     isPlan401k = false,
     isPlan401kNavOnly = false,
-    platformsDto,
-    tagsDto,
+    platformsDto = [],
+    tagsDto = [],
     user
   }: ImportOptions): Promise<{
     activities: Activity[];
@@ -323,7 +323,7 @@ export class ImportService {
       user.settings.settings.baseCurrency ?? DEFAULT_CURRENCY;
     const existingAwardIds = new Set<string>();
     const pendingPlanTags: CreateTagDto[] = [];
-    const awardsToImport = [];
+    const awardsToImport: NonNullable<ImportDataDto['equityAwards']> = [];
     const existingAwardPricesToRestore: {
       awardId: string;
       date: Date;
@@ -1327,9 +1327,9 @@ export class ImportService {
           const existing = await transaction.tag.findUnique({
             where: { id: tag.id }
           });
-          const id = existing ? randomUUID() : tag.id;
+          const id = existing ? randomUUID() : tag.id!;
           if (id !== tag.id) {
-            tagIdMapping[tag.id] = id;
+            tagIdMapping[tag.id!] = id;
             const previewTag = tags.find((item) => item.id === tag.id);
             if (previewTag) {
               previewTag.id = id;
@@ -1562,8 +1562,12 @@ export class ImportService {
 
         let order:
           | OrderWithAccount
-          | (Omit<OrderWithAccount, 'account' | 'SymbolProfile' | 'tags'> & {
+          | (Omit<
+              OrderWithAccount,
+              'account' | 'SymbolProfile' | 'symbolProfileId' | 'tags'
+            > & {
               account?: Pick<AccountWithPlatform, 'id' | 'name' | 'platform'>;
+              symbolProfileId?: string;
               tags?: { id: string; name: string }[];
             });
 
@@ -1576,17 +1580,17 @@ export class ImportService {
           });
 
           order = {
-            comment,
             currency,
             date,
             fee,
-            personalContribution,
             quantity,
             type,
             unitPrice,
             account: validatedAccount,
-            accountId: validatedAccount?.id,
-            accountUserId: undefined,
+            accountId: validatedAccount?.id ?? null,
+            accountUserId: null,
+            comment: comment ?? null,
+            personalContribution: personalContribution ?? null,
             createdAt: new Date(),
             id: randomUUID(),
             symbolProfileId: undefined,
@@ -1605,8 +1609,19 @@ export class ImportService {
               ? customAssetProfileSymbols[assetProfileIdentifier]
               : undefined;
 
-          const { dataSource, name } = assetProfile;
-          const symbol = customAssetProfileSymbol ?? assetProfile.symbol;
+          const dataSource =
+            assetProfile.dataSource ?? activity.assetProfile.dataSource;
+          const name = assetProfile.name;
+          const symbol =
+            customAssetProfileSymbol ??
+            assetProfile.symbol ??
+            activity.assetProfile.symbol;
+
+          if (!assetProfile.currency) {
+            throw new ImportValidationError(
+              `Asset profile ("${symbol}") has no currency`
+            );
+          }
 
           const activityData = {
             comment,
@@ -2140,12 +2155,14 @@ export class ImportService {
         const date = parseISO(dateString);
 
         const assetProfile =
-          assetProfiles[getAssetProfileIdentifier({ dataSource, symbol })];
+          assetProfiles[
+            getAssetProfileIdentifier({ symbol, dataSource: dataSource! })
+          ];
         const key = getDuplicateKey({
           accountId,
           comment,
           currency: currency ?? assetProfile?.currency,
-          dataSource,
+          dataSource: dataSource!,
           date,
           fee,
           quantity,

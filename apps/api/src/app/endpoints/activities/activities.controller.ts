@@ -217,7 +217,7 @@ export class ActivitiesController {
         filters,
         startDate,
         types: activityTypes,
-        userCurrency: userSettings.baseCurrency,
+        userCurrency: userSettings.baseCurrency!,
         userId
       });
 

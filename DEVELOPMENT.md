@@ -5,7 +5,7 @@
 ### Prerequisites
 
 - [Docker](https://www.docker.com/products/docker-desktop)
-- [Node.js](https://nodejs.org/en/download) (version `>=22.23.5`)
+- [Node.js](https://nodejs.org/en/download) (version `>=22.24.0`)
 - Create a local copy of this Git repository (clone)
 - Populate `.env.dev` with your local configuration. Development commands load this file directly.
 

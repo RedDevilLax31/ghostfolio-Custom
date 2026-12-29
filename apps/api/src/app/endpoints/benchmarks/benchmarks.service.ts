@@ -160,7 +160,9 @@ export class BenchmarksService {
 
     const exchangeRates =
       await this.exchangeRateDataService.getExchangeRatesByCurrency({
-        currencies: [currentSymbolItem.currency],
+        currencies: currentSymbolItem.currency
+          ? [currentSymbolItem.currency]
+          : [],
         startDate: min([baselineDate, startDate]),
         targetCurrency: userCurrency
       });
@@ -259,7 +261,7 @@ export class BenchmarksService {
     userCurrency,
     userId
   }: {
-    benchmarkCurrency: string;
+    benchmarkCurrency?: string;
     chart: HistoricalDataItem[];
     filters?: Filter[];
     hasErrors: boolean;
@@ -282,7 +284,7 @@ export class BenchmarksService {
       hasErrors ||
       !benchmarkCurrency ||
       !Number.isFinite(openingValue) ||
-      openingValue < 0 ||
+      openingValue! < 0 ||
       marketData[0]?.date !== baseline?.date
     ) {
       return unavailable();
@@ -291,7 +293,7 @@ export class BenchmarksService {
     const lastDate = marketData[marketData.length - 1].date;
     const trades = await this.activitiesService.getBenchmarkTrades({
       after: new Date(
-        new Date(`${baseline.date}T00:00:00.000Z`).getTime() + 86_400_000
+        new Date(`${baseline!.date}T00:00:00.000Z`).getTime() + 86_400_000
       ),
       before: new Date(
         new Date(`${lastDate}T00:00:00.000Z`).getTime() + 86_400_000
@@ -311,7 +313,7 @@ export class BenchmarksService {
                   price,
                   benchmarkCurrency,
                   userCurrency,
-                  parseDate(date),
+                  parseDate(date)!,
                   { requireHistoricalRate: true }
                 )
               : undefined;
@@ -337,7 +339,7 @@ export class BenchmarksService {
                 1,
                 currency,
                 userCurrency,
-                parseDate(date),
+                parseDate(date)!,
                 { requireHistoricalRate: true }
               )
             : undefined;
@@ -363,18 +365,18 @@ export class BenchmarksService {
     }
 
     let units: Big | undefined;
-    let netInvestment = new Big(openingValue);
+    let netInvestment = new Big(openingValue!);
     let tradeIndex = 0;
     let valid = true;
 
     const items = marketData.map(({ date }, index) => {
       const price = convertedPrices.get(date);
-      if (!Number.isFinite(price) || price <= 0) {
+      if (!Number.isFinite(price) || price! <= 0) {
         valid = false;
       }
 
       if (index === 0 && valid) {
-        units = netInvestment.div(price);
+        units = netInvestment.div(price!);
       }
 
       while (
@@ -386,24 +388,24 @@ export class BenchmarksService {
           trade.date !== date ||
           !Number.isFinite(trade.value) ||
           !Number.isFinite(trade.fee) ||
-          trade.value < 0 ||
-          trade.fee < 0
+          trade.value! < 0 ||
+          trade.fee! < 0
         ) {
           valid = false;
         }
         if (valid) {
-          const flow = new Big(trade.value).mul(trade.type === 'BUY' ? 1 : -1);
-          const nextUnits = units.plus(flow.div(price));
+          const flow = new Big(trade.value!).mul(trade.type === 'BUY' ? 1 : -1);
+          const nextUnits = units!.plus(flow.div(price!));
           if (nextUnits.lt(0)) {
             valid = false;
           } else {
             units = nextUnits;
-            netInvestment = netInvestment.plus(flow).plus(trade.fee);
+            netInvestment = netInvestment.plus(flow).plus(trade.fee!);
           }
         }
       }
 
-      const balance = valid ? units.mul(price) : undefined;
+      const balance = valid ? units!.mul(price!) : undefined;
       return {
         date,
         gain: balance ? balance.minus(netInvestment).toNumber() : null,

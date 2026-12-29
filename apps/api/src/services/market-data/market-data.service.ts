@@ -226,24 +226,32 @@ export class MarketDataService {
 
   /**
    * Upsert market data by imitating missing upsertMany functionality
-   * with $transaction
+   * with $transaction. Optionally delete market data in the same transaction.
    */
   public async updateMany({
     data,
-    transaction
+    transaction,
+    whereToDelete
   }: {
     data: Prisma.MarketDataUpdateInput[];
     transaction?: Prisma.TransactionClient;
+    whereToDelete?: Prisma.MarketDataWhereInput;
   }): Promise<MarketData[]> {
     if (!transaction) {
       // The default 5 s transaction timeout is too short for large batches
       return this.prismaService.$transaction(
-        (prisma) => this.updateMany({ data, transaction: prisma }),
+        (prisma) =>
+          this.updateMany({ data, whereToDelete, transaction: prisma }),
         { timeout: DEFAULT_PROCESSOR_GATHER_HISTORICAL_MARKET_DATA_TIMEOUT }
       );
     }
 
     const prisma = transaction;
+
+    if (whereToDelete) {
+      await prisma.marketData.deleteMany({ where: whereToDelete });
+    }
+
     const upsertPromises = data.map(
       ({ dataSource, date, isCarriedForward, marketPrice, symbol, state }) => {
         return prisma.marketData.upsert({

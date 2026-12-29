@@ -94,6 +94,7 @@ export class GfUserAccountSettingsComponent implements OnInit {
     accessToken: ['', Validators.required]
   });
   protected hasImpersonationId: boolean;
+  protected hasPermissionToAccessAdminControl: boolean;
   protected hasPermissionToDeleteOwnUser: boolean;
   protected hasPermissionToEnableGhostfolioAi: boolean;
   protected hasPermissionToRequestOwnUserDeletion: boolean;
@@ -191,6 +192,11 @@ export class GfUserAccountSettingsComponent implements OnInit {
             '---',
             userDetailUrl
           ].join(E_MAIL_LINE_BREAK)}`;
+
+          this.hasPermissionToAccessAdminControl = hasPermission(
+            this.user.permissions,
+            permissions.accessAdminControl
+          );
 
           this.hasPermissionToDeleteOwnUser = hasPermission(
             this.user.permissions,

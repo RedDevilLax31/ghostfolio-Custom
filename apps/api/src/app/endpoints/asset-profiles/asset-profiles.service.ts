@@ -688,6 +688,23 @@ export class AssetProfilesService {
       );
     }
 
+    // The merge deletes the source asset profile, which would silently delete
+    // its 401(k) data in cascade, whereas equity awards restrict the deletion
+    const [plan401kFundsCount, equityAwardsCount] = await Promise.all([
+      this.prismaService.plan401kFund.count({
+        where: { symbolProfileId: sourceAssetProfile.id }
+      }),
+      this.prismaService.equityAward.count({
+        where: { symbolProfileId: sourceAssetProfile.id }
+      })
+    ]);
+
+    if (plan401kFundsCount > 0 || equityAwardsCount > 0) {
+      throw new BadRequestException(
+        `The asset profile ${getAssetProfileIdentifier(sourceAssetProfileIdentifier)} cannot be merged, because it has 401(k) data or equity awards`
+      );
+    }
+
     const marketDataItems = await this.prismaService.marketData.findMany({
       select: {
         date: true,

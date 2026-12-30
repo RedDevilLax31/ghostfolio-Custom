@@ -402,6 +402,41 @@ describe('AssetProfilesService', () => {
     });
   });
 
+  describe('mergeAssetProfile', () => {
+    it.each([
+      { equityAwards: 0, plan401kFunds: 1 },
+      { equityAwards: 1, plan401kFunds: 0 }
+    ])(
+      'refuses a source with $plan401kFunds 401(k) funds and $equityAwards equity awards',
+      async ({ equityAwards, plan401kFunds }) => {
+        Object.assign(assetProfilesService['benchmarkService'], {
+          isBenchmark: jest.fn().mockResolvedValue(false)
+        });
+        Object.assign(assetProfilesService['prismaService'], {
+          assetProfileSplit: { count: jest.fn().mockResolvedValue(0) },
+          equityAward: { count: jest.fn().mockResolvedValue(equityAwards) },
+          plan401kFund: { count: jest.fn().mockResolvedValue(plan401kFunds) },
+          symbolProfile: {
+            findUnique: jest.fn().mockResolvedValue({
+              currency: 'USD',
+              id: 'profile-id',
+              userId: null,
+              watchedBy: []
+            })
+          }
+        });
+
+        await expect(
+          assetProfilesService.mergeAssetProfile(
+            { dataSource: DataSource.YAHOO, symbol: 'AAPL' },
+            { dataSource: DataSource.YAHOO, symbol: 'MSFT' }
+          )
+        ).rejects.toThrow('it has 401(k) data or equity awards');
+        expect(transaction).not.toHaveBeenCalled();
+      }
+    );
+  });
+
   describe('patchAssetProfileData', () => {
     it('throws ConflictException when an asset profile with the new identifier exists already', async () => {
       getSymbolProfiles.mockResolvedValue([

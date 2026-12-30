@@ -7,15 +7,15 @@ export interface Activity extends Order {
   assetProfile: EnhancedAssetProfile;
   error?: ActivityError;
   importIndex?: number;
-  feeInAssetProfileCurrency: number;
-  feeInBaseCurrency: number;
+  feeInAssetProfileCurrency?: number;
+  feeInBaseCurrency?: number;
   hasDividendReinvestment?: boolean;
   tagIds?: string[];
   tags?: Tag[];
-  unitPriceInAssetProfileCurrency: number;
+  unitPriceInAssetProfileCurrency?: number;
   updateAccountBalance?: boolean;
   value: number;
-  valueInBaseCurrency: number;
+  valueInBaseCurrency?: number;
 }
 
 export interface ActivityError {

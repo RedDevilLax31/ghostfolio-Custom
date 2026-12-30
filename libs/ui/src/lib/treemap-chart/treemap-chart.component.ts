@@ -39,7 +39,7 @@ import { Chart, LinearScale, Tooltip } from 'chart.js';
 import { TreemapController, TreemapElement } from 'chartjs-chart-treemap';
 import { isUUID } from 'class-validator';
 import { differenceInDays, max } from 'date-fns';
-import { orderBy, round } from 'lodash-es';
+import { isNumber, orderBy, round } from 'lodash-es';
 import { NgxSkeletonLoaderModule } from 'ngx-skeleton-loader';
 import OpenColor from 'open-color';
 
@@ -438,12 +438,12 @@ export class GfTreemapChartComponent
             ];
           }
 
-          if (raw._data.valueInBaseCurrency !== null) {
+          if (isNumber(raw._data.valueInBaseCurrency)) {
             const value = raw._data.valueInBaseCurrency;
 
             return [
               `${name} (${allocationInPercentage})`,
-              `${value?.toLocaleString(this.locale(), {
+              `${value.toLocaleString(this.locale(), {
                 maximumFractionDigits: 2,
                 minimumFractionDigits: 2,
                 useGrouping: true

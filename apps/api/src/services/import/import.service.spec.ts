@@ -44,6 +44,7 @@ describe('ImportService', () => {
   let getAccounts: jest.Mock;
   let getCustomSymbolProfilesByNames: jest.Mock;
   let importService: ImportService;
+  let toCurrencyAtDate: jest.Mock;
   let updateManyMarketData: jest.Mock;
   let getMarketDataItems: jest.Mock;
   let getTagsForUser: jest.Mock;
@@ -62,6 +63,7 @@ describe('ImportService', () => {
     addSymbolProfile = jest.fn();
     createActivity = jest.fn();
     gatherSymbols = jest.fn();
+    toCurrencyAtDate = jest.fn().mockResolvedValue(0);
     getActivities = jest.fn().mockResolvedValue({ activities: [], count: 0 });
     getAccounts = jest.fn().mockResolvedValue([]);
     getCustomSymbolProfilesByNames = jest.fn().mockResolvedValue([]);
@@ -117,7 +119,7 @@ describe('ImportService', () => {
         getDataSourceForImport: jest.fn().mockReturnValue(DataSource.MANUAL)
       } as unknown as DataProviderService,
       {
-        toCurrencyAtDate: jest.fn().mockResolvedValue(0)
+        toCurrencyAtDate
       } as unknown as ExchangeRateDataService,
       {
         updateMany: updateManyMarketData,
@@ -1109,6 +1111,25 @@ describe('ImportService', () => {
         { dataSource: DataSource.YAHOO, symbol: 'AAPL' },
         { dataSource: DataSource.YAHOO, symbol: 'AAPL' }
       ]);
+    });
+
+    it('keeps valueInBaseCurrency undefined when exchange rate conversion fails', async () => {
+      toCurrencyAtDate.mockResolvedValueOnce(undefined);
+
+      const activities = await importActivities({
+        activitiesDto: [
+          createActivityDto({
+            dataSource: DataSource.YAHOO,
+            date: '2025-06-08',
+            symbol: 'NVDA',
+            type: 'BUY'
+          })
+        ],
+        isDryRun: true
+      });
+
+      expect(activities).toHaveLength(1);
+      expect(activities[0].valueInBaseCurrency).toBeUndefined();
     });
   });
 

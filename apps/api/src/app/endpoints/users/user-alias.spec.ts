@@ -127,9 +127,15 @@ describe('user aliases', () => {
         subscriptions: []
       }
     ]);
+    const aggregate = jest.fn().mockResolvedValue({ _min: { date: null } });
     const service = Object.assign(Object.create(UsersService.prototype), {
       configurationService: { get: () => false },
-      prismaService: { user: { findMany } },
+      prismaService: {
+        accountBalance: { aggregate },
+        order: { aggregate },
+        symbolProfile: { count: jest.fn().mockResolvedValue(0) },
+        user: { findMany }
+      },
       userService: {
         countUsersWithAnalytics: jest.fn().mockResolvedValue(1)
       }

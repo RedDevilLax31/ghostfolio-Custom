@@ -234,7 +234,11 @@ describe('DataProviderService', () => {
 
     beforeEach(() => {
       const configuration = {
-        DATA_SOURCES: [DataSource.EOD_HISTORICAL_DATA, DataSource.YAHOO],
+        DATA_SOURCES: [
+          DataSource.EOD_HISTORICAL_DATA,
+          DataSource.MANUAL,
+          DataSource.YAHOO
+        ],
         DATA_SOURCES_GHOSTFOLIO_DATA_PROVIDER: [],
         ENABLE_FEATURE_SUBSCRIPTION: true
       };
@@ -253,7 +257,15 @@ describe('DataProviderService', () => {
             return configuration[key];
           }
         } as unknown as ConfigurationService,
-        [eodHistoricalDataService],
+        [
+          eodHistoricalDataService,
+          {
+            getDataProviderInfo: jest
+              .fn()
+              .mockReturnValue({ isPremium: false }),
+            getName: jest.fn().mockReturnValue(DataSource.MANUAL)
+          } as unknown as DataProviderInterface
+        ],
         {} as MarketDataService,
         {
           symbolProfile: { findFirst: findFirstSymbolProfile }
@@ -335,6 +347,38 @@ describe('DataProviderService', () => {
 
       expect(eodHistoricalDataService.getAssetProfile).toHaveBeenCalledWith({
         symbol: 'VWRA.LSE'
+      });
+    });
+
+    it('leaves the bulky fields of an imported custom asset profile out of the result', async () => {
+      const identifier = {
+        dataSource: DataSource.MANUAL,
+        symbol: 'CUSTOM'
+      };
+
+      const result = await dataProviderService.validateActivities({
+        userId,
+        activitiesDto: [{ ...identifier, currency: 'USD', type: 'BUY' }],
+        assetProfilesWithMarketDataDto: [
+          {
+            ...identifier,
+            currency: 'USD',
+            marketData: [],
+            name: 'Fund',
+            plan401k: {},
+            plan401kDistributionDates: []
+          }
+        ] as unknown as Parameters<
+          DataProviderService['validateActivities']
+        >[0]['assetProfilesWithMarketDataDto'],
+        maxActivitiesToImport: 1,
+        subscription: basicSubscription
+      });
+
+      expect(result[getAssetProfileIdentifier(identifier)]).toEqual({
+        ...identifier,
+        currency: 'USD',
+        name: 'Fund'
       });
     });
   });

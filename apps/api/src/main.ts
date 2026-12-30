@@ -1,4 +1,5 @@
 import { OAuthTokenService } from '@ghostfolio/api/app/endpoints/oauth/oauth-token.service';
+import { configureJsonBodyParser } from '@ghostfolio/api/helper/json-body-parser.helper';
 import { isValidMcpOAuthIssuerUrl } from '@ghostfolio/api/helper/mcp-oauth.helper';
 import {
   getHelmetOptions,
@@ -105,8 +106,7 @@ async function bootstrap() {
     })
   );
 
-  // Support 10mb csv/json files for importing activities
-  app.useBodyParser('json', { limit: '10mb' });
+  configureJsonBodyParser(app);
 
   app.use(cookieParser());
 

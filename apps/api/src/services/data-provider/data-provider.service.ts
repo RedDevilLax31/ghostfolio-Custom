@@ -328,10 +328,14 @@ export class DataProviderService implements OnModuleInit {
           assetProfileInImport?.dataSource === DataSource.MANUAL ||
           (type && NON_INVESTMENT_ACTIVITY_TYPES.includes(type))
         ) {
+          // The result is repeated on every activity in the import response,
+          // so leave out the bulky fields
           assetProfiles[assetProfileIdentifier] = {
             ...omit(assetProfileInImport ?? {}, [
               'dataSource',
               'marketData',
+              'plan401k',
+              'plan401kDistributionDates',
               'symbol'
             ]),
             dataSource,

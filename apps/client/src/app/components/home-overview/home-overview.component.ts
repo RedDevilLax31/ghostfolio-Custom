@@ -15,6 +15,7 @@ import {
   LineChartItem,
   PortfolioPerformance,
   PortfolioPosition,
+  ResponseErrorItem,
   User
 } from '@ghostfolio/common/interfaces';
 import { hasPermission, permissions } from '@ghostfolio/common/permissions';
@@ -62,7 +63,7 @@ export class GfHomeOverviewComponent implements OnInit {
   protected readonly baseCurrency = computed(
     () => this.user()?.settings?.baseCurrency ?? DEFAULT_CURRENCY
   );
-  protected readonly errors = signal<AssetProfileIdentifier[]>([]);
+  protected readonly errors = signal<ResponseErrorItem[]>([]);
   protected readonly gainDataItems = signal<LineChartItem[] | undefined>(
     undefined
   );

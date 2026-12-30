@@ -14,6 +14,7 @@ import { GfValueComponent } from '@ghostfolio/ui/value';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   ElementRef,
   inject,
@@ -23,7 +24,7 @@ import {
 import { IonIcon } from '@ionic/angular/standalone';
 import { CountUp } from 'countup.js';
 import { addIcons } from 'ionicons';
-import { timeOutline } from 'ionicons/icons';
+import { alertCircleOutline, timeOutline } from 'ionicons/icons';
 import { isNumber } from 'lodash-es';
 import { NgxSkeletonLoaderModule } from 'ngx-skeleton-loader';
 
@@ -47,6 +48,20 @@ export class GfPortfolioPerformanceComponent {
   public readonly showDetails = input<boolean>(false);
   public readonly unit = input.required<string | undefined>();
 
+  protected readonly errorTooltip = computed(() => {
+    return this.hasMissingExchangeRateError()
+      ? $localize`Some values could not be converted because exchange rates are missing.`
+      : $localize`Oops! A data provider is experiencing the hiccups.`;
+  });
+
+  protected readonly hasMissingExchangeRateError = computed(() => {
+    return (
+      this.errors()?.some(({ reason }) => {
+        return reason === 'MISSING_EXCHANGE_RATE';
+      }) ?? false
+    );
+  });
+
   private readonly value =
     viewChild.required<ElementRef<HTMLSpanElement>>('value');
 
@@ -55,7 +70,7 @@ export class GfPortfolioPerformanceComponent {
   private countUp?: CountUp;
 
   public constructor() {
-    addIcons({ timeOutline });
+    addIcons({ alertCircleOutline, timeOutline });
 
     effect(() => {
       this.countUp?.reset();
@@ -109,15 +124,51 @@ export class GfPortfolioPerformanceComponent {
       return;
     }
 
-    const errorMessageParts: string[] = [];
-
-    for (const error of errors) {
-      errorMessageParts.push(`${error.symbol} (${error.dataSource})`);
-    }
-
-    this.notificationService.alert({
-      message: errorMessageParts.join('<br />'),
-      title: $localize`Market data is delayed for`
+    const delayedMarketDataErrors = errors.filter(({ reason }) => {
+      return reason !== 'MISSING_EXCHANGE_RATE';
     });
+    const missingExchangeRateCurrencies = Array.from(
+      new Set(
+        errors
+          .filter(({ reason }) => {
+            return reason === 'MISSING_EXCHANGE_RATE';
+          })
+          .map(({ currency, symbol }) => {
+            return currency ?? symbol;
+          })
+      )
+    ).sort();
+
+    if (
+      delayedMarketDataErrors.length > 0 &&
+      missingExchangeRateCurrencies.length > 0
+    ) {
+      this.notificationService.alert({
+        message: [
+          `<strong>${$localize`Market data is delayed for`}</strong>`,
+          ...delayedMarketDataErrors.map(({ dataSource, symbol }) => {
+            return `${symbol} (${dataSource})`;
+          }),
+          '',
+          `<strong>${$localize`Missing exchange rates for`}</strong>`,
+          ...missingExchangeRateCurrencies
+        ].join('<br />'),
+        title: $localize`Incomplete portfolio data`
+      });
+    } else if (missingExchangeRateCurrencies.length > 0) {
+      this.notificationService.alert({
+        message: missingExchangeRateCurrencies.join('<br />'),
+        title: $localize`Missing exchange rates for`
+      });
+    } else {
+      this.notificationService.alert({
+        message: delayedMarketDataErrors
+          .map(({ dataSource, symbol }) => {
+            return `${symbol} (${dataSource})`;
+          })
+          .join('<br />'),
+        title: $localize`Market data is delayed for`
+      });
+    }
   }
 }

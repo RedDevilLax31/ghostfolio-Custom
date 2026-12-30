@@ -1,5 +1,4 @@
 import { EquityAwardsModule } from '@ghostfolio/api/app/endpoints/equity-awards/equity-awards.module';
-import { PortfolioModule } from '@ghostfolio/api/app/portfolio/portfolio.module';
 import { AccountModule } from '@ghostfolio/api/services/account/account.module';
 import { ActivitiesModule } from '@ghostfolio/api/services/activities/activities.module';
 import { ApiModule } from '@ghostfolio/api/services/api/api.module';
@@ -9,6 +8,7 @@ import { ExchangeRateDataModule } from '@ghostfolio/api/services/exchange-rate-d
 import { MarketDataModule } from '@ghostfolio/api/services/market-data/market-data.module';
 import { Plan401kProxyModule } from '@ghostfolio/api/services/plan-401k-proxy/plan-401k-proxy.module';
 import { PlatformModule } from '@ghostfolio/api/services/platform/platform.module';
+import { PortfolioModule } from '@ghostfolio/api/services/portfolio/portfolio.module';
 import { PrismaModule } from '@ghostfolio/api/services/prisma/prisma.module';
 import { DataGatheringQueueModule } from '@ghostfolio/api/services/queues/data-gathering/data-gathering.module';
 import { SymbolProfileModule } from '@ghostfolio/api/services/symbol-profile/symbol-profile.module';

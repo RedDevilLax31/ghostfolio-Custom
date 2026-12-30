@@ -1,11 +1,11 @@
 import { AccountsController } from '@ghostfolio/api/app/endpoints/accounts/accounts.controller';
-import { PortfolioService } from '@ghostfolio/api/app/portfolio/portfolio.service';
 import { AccessService } from '@ghostfolio/api/services/access/access.service';
 import { AccountBalanceService } from '@ghostfolio/api/services/account-balance/account-balance.service';
 import { AccountService } from '@ghostfolio/api/services/account/account.service';
 import { ApiService } from '@ghostfolio/api/services/api/api.service';
 import { ConfigurationService } from '@ghostfolio/api/services/configuration/configuration.service';
 import { ImpersonationService } from '@ghostfolio/api/services/impersonation/impersonation.service';
+import { PortfolioService } from '@ghostfolio/api/services/portfolio/portfolio.service';
 import { PrismaService } from '@ghostfolio/api/services/prisma/prisma.service';
 import { PropertyService } from '@ghostfolio/api/services/property/property.service';
 import { SubscriptionService } from '@ghostfolio/api/services/subscription/subscription.service';

@@ -1,7 +1,7 @@
-import { PortfolioCalculatorFactory } from '@ghostfolio/api/app/portfolio/calculator/portfolio-calculator.factory';
 import { AccountBalanceService } from '@ghostfolio/api/services/account-balance/account-balance.service';
 import { ActivitiesService } from '@ghostfolio/api/services/activities/activities.service';
 import { ConfigurationService } from '@ghostfolio/api/services/configuration/configuration.service';
+import { PortfolioCalculatorFactory } from '@ghostfolio/api/services/portfolio/calculator/portfolio-calculator.factory';
 import { RedisCacheService } from '@ghostfolio/api/services/redis-cache/redis-cache.service';
 import {
   CACHE_TTL_INFINITE,

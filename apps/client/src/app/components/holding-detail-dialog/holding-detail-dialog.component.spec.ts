@@ -1,5 +1,6 @@
 import { ImpersonationStorageService } from '@ghostfolio/client/services/impersonation-storage.service';
 import { UserService } from '@ghostfolio/client/services/user/user.service';
+import { NotificationService } from '@ghostfolio/ui/notifications';
 import { DataService, PresentationModeService } from '@ghostfolio/ui/services';
 
 import { DatePipe } from '@angular/common';
@@ -41,6 +42,7 @@ describe('GfHoldingDetailDialogComponent 401(k) price status', () => {
           { provide: MatDialogRef, useValue: {} },
           { provide: Router, useValue: { events: NEVER } },
           { provide: DataService, useValue: {} },
+          { provide: NotificationService, useValue: {} },
           { provide: PresentationModeService, useValue: {} },
           { provide: ImpersonationStorageService, useValue: {} },
           { provide: UserService, useValue: {} }

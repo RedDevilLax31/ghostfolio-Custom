@@ -26,16 +26,16 @@ export interface PortfolioHoldingResponse {
   averagePrice: number;
   dataProviderInfo: DataProviderInfo;
   dateOfFirstActivity: string;
-  dividendInBaseCurrency: number;
-  dividendYieldPercent: number;
-  dividendYieldPercentWithCurrencyEffect: number;
-  feeInBaseCurrency: number;
+  dividendInBaseCurrency?: number;
+  dividendYieldPercent?: number;
+  dividendYieldPercentWithCurrencyEffect?: number;
+  feeInBaseCurrency?: number;
   grossPerformance?: number;
   grossPerformancePercent?: number;
   grossPerformancePercentWithCurrencyEffect?: number;
   grossPerformanceWithCurrencyEffect?: number;
   historicalData: HistoricalDataItem[];
-  investmentInBaseCurrencyWithCurrencyEffect: number;
+  investmentInBaseCurrencyWithCurrencyEffect?: number;
   marketPrice: number;
   plan401kPriceStatus?: Plan401kPriceStatus;
   marketPriceMax: number;
@@ -47,5 +47,5 @@ export interface PortfolioHoldingResponse {
   performances: Benchmark['performances'];
   quantity: number;
   tags: Tag[];
-  value: number;
+  value?: number;
 }

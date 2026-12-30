@@ -291,6 +291,10 @@ export class GfActivityDialogHostComponent implements OnDestroy, OnInit {
 
           request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             error: () => {
+              this.notificationService.alert({
+                title: $localize`Oops! Something went wrong.`
+              });
+
               this.navigateBack();
             },
             next: () => {

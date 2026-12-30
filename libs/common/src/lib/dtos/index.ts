@@ -31,6 +31,7 @@ import { OAuthAuthorizeConsentDto } from './oauth-authorize-consent.dto';
 import { OAuthAuthorizePreviewDto } from './oauth-authorize-preview.dto';
 import { ScraperConfigurationDto } from './scraper-configuration.dto';
 import { SectorDto } from './sector.dto';
+import { TestMarketDataDto } from './test-market-data.dto';
 import { TransferBalanceDto } from './transfer-balance.dto';
 import { UpdateAccessDto } from './update-access.dto';
 import { UpdateAccountDto } from './update-account.dto';
@@ -41,6 +42,7 @@ import { UpdateOrderDto } from './update-order.dto';
 import { UpdateOwnAccessTokenDto } from './update-own-access-token.dto';
 import { UpdatePlatformDto } from './update-platform.dto';
 import { UpdatePropertyDto } from './update-property.dto';
+import { UpdateScratchpadDto } from './update-scratchpad.dto';
 import { UpdateTagDto } from './update-tag.dto';
 import { UpdateUserSettingDto } from './update-user-setting.dto';
 
@@ -75,6 +77,7 @@ export {
   OAuthAuthorizePreviewDto,
   ScraperConfigurationDto,
   SectorDto,
+  TestMarketDataDto,
   TransferBalanceDto,
   UpdateAccessDto,
   UpdateAccountDto,
@@ -85,6 +88,7 @@ export {
   UpdateOwnAccessTokenDto,
   UpdatePlatformDto,
   UpdatePropertyDto,
+  UpdateScratchpadDto,
   UpdateTagDto,
   UpdateUserSettingDto
 };

@@ -114,6 +114,9 @@ export class GfAnalysisPageComponent implements OnInit {
   protected performanceValueDataItems: LineChartItem[] = [];
   protected performancePercentagesByYear: InvestmentItem[] = [];
   protected readonly performanceTimelineDataLabel = $localize`Net Performance`;
+  protected personalContributionDataItems: InvestmentItem[] = [];
+  protected readonly personalContributionDataLabel = $localize`Personal Contribution`;
+  protected personalContributionUnavailable = false;
   protected readonly portfolioEvolutionDataLabel = $localize`Invested Capital`;
   protected precision = 2;
   protected savingsRatePerMonth: number | null | undefined;
@@ -379,99 +382,123 @@ export class GfAnalysisPageComponent implements OnInit {
     this.benchmarkValueDataItems = undefined;
     this.performanceGainDataItems = [];
     this.performanceValueDataItems = [];
+    this.personalContributionDataItems = [];
+    this.personalContributionUnavailable = false;
     this.isLoadingInvestmentChart = true;
 
     this.dataService
       .fetchPortfolioPerformance({
         filters: this.userService.getFilters(),
+        includePersonalContributions: true,
         range: this.user?.settings?.dateRange ?? DEFAULT_DATE_RANGE
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(({ chart, dateOfFirstActivity, performance }) => {
-        if (requestId !== this.performanceRequestId) {
-          return;
-        }
+      .subscribe(
+        ({
+          chart,
+          dateOfFirstActivity,
+          performance,
+          personalContributionUnavailable
+        }) => {
+          if (requestId !== this.performanceRequestId) {
+            return;
+          }
 
-        this.dateOfFirstActivity = dateOfFirstActivity ?? new Date();
+          this.dateOfFirstActivity = dateOfFirstActivity ?? new Date();
 
-        this.investments = [];
-        this.performance = performance;
-        this.performanceDataItems = [];
-        this.performanceDataItemsInPercentage = [];
-        this.performanceGainDataItems = [];
-        this.performanceValueDataItems = [];
+          this.investments = [];
+          this.performance = performance;
+          this.performanceDataItems = [];
+          this.performanceDataItemsInPercentage = [];
+          this.performanceGainDataItems = [];
+          this.performanceValueDataItems = [];
+          this.personalContributionDataItems = [];
+          this.personalContributionUnavailable =
+            personalContributionUnavailable === true;
 
-        for (const {
-          date,
-          dividendInPercentageWithCurrencyEffect,
-          netPerformanceInPercentageWithCurrencyEffect,
-          netPerformanceWithCurrencyEffect,
-          totalInvestmentValueWithCurrencyEffect,
-          valueInPercentage,
-          valueWithCurrencyEffect
-        } of chart ?? []) {
-          if (
-            typeof valueWithCurrencyEffect === 'number' &&
-            Number.isFinite(valueWithCurrencyEffect)
-          ) {
-            this.performanceValueDataItems.push({
-              date,
-              value: valueWithCurrencyEffect
-            });
+          for (const {
+            date,
+            dividendInPercentageWithCurrencyEffect,
+            netPerformanceInPercentageWithCurrencyEffect,
+            netPerformanceWithCurrencyEffect,
+            personalContributionInBaseCurrency,
+            totalInvestmentValueWithCurrencyEffect,
+            valueInPercentage,
+            valueWithCurrencyEffect
+          } of chart ?? []) {
+            if (
+              typeof valueWithCurrencyEffect === 'number' &&
+              Number.isFinite(valueWithCurrencyEffect)
+            ) {
+              this.performanceValueDataItems.push({
+                date,
+                value: valueWithCurrencyEffect
+              });
+            }
+
+            if (
+              typeof netPerformanceWithCurrencyEffect === 'number' &&
+              Number.isFinite(netPerformanceWithCurrencyEffect)
+            ) {
+              this.performanceGainDataItems.push({
+                date,
+                value: netPerformanceWithCurrencyEffect
+              });
+            }
+
+            if (totalInvestmentValueWithCurrencyEffect !== undefined) {
+              this.investments.push({
+                date,
+                investment: totalInvestmentValueWithCurrencyEffect
+              });
+            }
+
+            if (
+              typeof personalContributionInBaseCurrency === 'number' &&
+              Number.isFinite(personalContributionInBaseCurrency)
+            ) {
+              this.personalContributionDataItems.push({
+                date,
+                investment: personalContributionInBaseCurrency
+              });
+            }
+
+            const value = isNumber(valueWithCurrencyEffect)
+              ? valueWithCurrencyEffect
+              : valueInPercentage;
+
+            if (isNumber(value)) {
+              this.performanceDataItems.push({
+                date,
+                value
+              });
+            }
+
+            if (isNumber(netPerformanceInPercentageWithCurrencyEffect)) {
+              this.performanceDataItemsInPercentage.push({
+                date,
+                value:
+                  netPerformanceInPercentageWithCurrencyEffect -
+                  (dividendInPercentageWithCurrencyEffect ?? 0)
+              });
+            }
           }
 
           if (
-            typeof netPerformanceWithCurrencyEffect === 'number' &&
-            Number.isFinite(netPerformanceWithCurrencyEffect)
+            this.deviceType() === 'mobile' &&
+            this.performance.currentValueInBaseCurrency >=
+              NUMERICAL_PRECISION_THRESHOLD_6_FIGURES
           ) {
-            this.performanceGainDataItems.push({
-              date,
-              value: netPerformanceWithCurrencyEffect
-            });
+            this.precision = 0;
           }
 
-          if (totalInvestmentValueWithCurrencyEffect !== undefined) {
-            this.investments.push({
-              date,
-              investment: totalInvestmentValueWithCurrencyEffect
-            });
-          }
+          this.isLoadingInvestmentChart = false;
 
-          const value = isNumber(valueWithCurrencyEffect)
-            ? valueWithCurrencyEffect
-            : valueInPercentage;
+          this.updateBenchmarkDataItems();
 
-          if (isNumber(value)) {
-            this.performanceDataItems.push({
-              date,
-              value
-            });
-          }
-
-          if (isNumber(netPerformanceInPercentageWithCurrencyEffect)) {
-            this.performanceDataItemsInPercentage.push({
-              date,
-              value:
-                netPerformanceInPercentageWithCurrencyEffect -
-                (dividendInPercentageWithCurrencyEffect ?? 0)
-            });
-          }
+          this.changeDetectorRef.markForCheck();
         }
-
-        if (
-          this.deviceType() === 'mobile' &&
-          this.performance.currentValueInBaseCurrency >=
-            NUMERICAL_PRECISION_THRESHOLD_6_FIGURES
-        ) {
-          this.precision = 0;
-        }
-
-        this.isLoadingInvestmentChart = false;
-
-        this.updateBenchmarkDataItems();
-
-        this.changeDetectorRef.markForCheck();
-      });
+      );
 
     this.dataService
       .fetchPortfolioHoldings({

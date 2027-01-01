@@ -5,5 +5,6 @@ import { ResponseError } from './errors.interface';
 export interface PortfolioPerformanceResponse extends ResponseError {
   chart?: HistoricalDataItem[];
   dateOfFirstActivity?: Date;
+  personalContributionUnavailable?: boolean;
   performance: PortfolioPerformance;
 }

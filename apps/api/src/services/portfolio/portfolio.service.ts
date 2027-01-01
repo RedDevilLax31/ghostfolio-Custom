@@ -113,6 +113,7 @@ import { groupBy, uniq } from 'lodash-es';
 import { PortfolioCalculator } from './calculator/portfolio-calculator';
 import { PortfolioCalculatorFactory } from './calculator/portfolio-calculator.factory';
 import { CurrentRateService } from './current-rate.service';
+import { getPersonalContributionHistory } from './personal-contribution';
 import { RulesService } from './rules.service';
 
 const Fuse = require('fuse.js');
@@ -1218,11 +1219,13 @@ export class PortfolioService {
     dateRange = DEFAULT_DATE_RANGE,
     filters,
     groupBy,
+    includePersonalContributions = false,
     userId
   }: {
     dateRange?: DateRange;
     filters?: Filter[];
     groupBy?: Extract<GroupBy, 'year'>;
+    includePersonalContributions?: boolean;
     userId: string;
     withExcludedAccounts?: boolean;
   }): Promise<PortfolioPerformanceResponse> {
@@ -1323,7 +1326,7 @@ export class PortfolioService {
       valueWithCurrencyEffect: latestValues?.valueWithCurrencyEffect ?? 0
     };
 
-    const chart =
+    let chart =
       groupBy === 'year'
         ? await this.getPerformanceByYear({
             chartOfDateRange,
@@ -1333,10 +1336,32 @@ export class PortfolioService {
           })
         : chartOfDateRange;
 
+    let personalContributionUnavailable = false;
+    if (includePersonalContributions && chart?.length) {
+      const contributions = await getPersonalContributionHistory({
+        activities,
+        chart,
+        exchangeRateDataService: this.exchangeRateDataService,
+        userCurrency
+      });
+
+      if (contributions) {
+        chart = chart.map((item, index) => ({
+          ...item,
+          personalContributionInBaseCurrency: contributions[index]
+        }));
+      } else {
+        personalContributionUnavailable = true;
+      }
+    }
+
     return {
       chart,
       errors,
       hasErrors,
+      ...(personalContributionUnavailable
+        ? { personalContributionUnavailable: true }
+        : {}),
       dateOfFirstActivity: parseDate(historicalData[0]?.date),
       performance: {
         dividendInBaseCurrency,

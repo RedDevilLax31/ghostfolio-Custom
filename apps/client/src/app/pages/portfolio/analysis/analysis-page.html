@@ -486,6 +486,8 @@
       <div class="chart-container">
         <gf-investment-chart
           class="h-100"
+          [additionalDataItems]="personalContributionDataItems"
+          [additionalDataLabel]="personalContributionDataLabel"
           [benchmarkDataItems]="investments"
           [benchmarkDataLabel]="portfolioEvolutionDataLabel"
           [colorScheme]="user?.settings?.colorScheme"
@@ -496,6 +498,12 @@
           [locale]="user?.settings?.locale"
         />
       </div>
+      @if (personalContributionUnavailable) {
+        <p class="mt-2 text-muted" i18n>
+          Personal contribution is unavailable because a currency or historical
+          exchange rate is missing.
+        </p>
+      }
     </div>
   </div>
 

@@ -10320,6 +10320,22 @@
           <context context-type="linenumber">122</context>
         </context-group>
       </trans-unit>
+      <trans-unit id="2177734902937877348" datatype="html">
+        <source>Personal Contribution</source>
+        <target state="new">Personal Contribution</target>
+        <context-group purpose="location">
+          <context context-type="sourcefile">apps/client/src/app/pages/portfolio/analysis/analysis-page.component.ts</context>
+          <context context-type="linenumber">118</context>
+        </context-group>
+      </trans-unit>
+      <trans-unit id="3499355358215752914" datatype="html">
+        <source>Personal contribution is unavailable because a currency or historical exchange rate is missing.</source>
+        <target state="new">Personal contribution is unavailable because a currency or historical exchange rate is missing.</target>
+        <context-group purpose="location">
+          <context context-type="sourcefile">apps/client/src/app/pages/portfolio/analysis/analysis-page.html</context>
+          <context context-type="linenumber">503</context>
+        </context-group>
+      </trans-unit>
     </body>
   </file>
 </xliff>

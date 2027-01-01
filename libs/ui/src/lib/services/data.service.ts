@@ -847,11 +847,13 @@ export class DataService {
   public fetchPortfolioPerformance({
     filters,
     groupBy,
+    includePersonalContributions = false,
     range,
     withExcludedAccounts = false
   }: {
     filters?: Filter[];
     groupBy?: Extract<GroupBy, 'year'>;
+    includePersonalContributions?: boolean;
     range: DateRange;
     withExcludedAccounts?: boolean;
   }): Observable<PortfolioPerformanceResponse> {
@@ -859,6 +861,10 @@ export class DataService {
 
     if (groupBy) {
       params = params.append('groupBy', groupBy);
+    }
+
+    if (includePersonalContributions) {
+      params = params.append('includePersonalContributions', 'true');
     }
 
     params = params.append('range', range);

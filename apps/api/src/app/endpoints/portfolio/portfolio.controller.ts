@@ -509,6 +509,7 @@ export class PortfolioController {
       assetClasses,
       dataSource,
       groupBy,
+      includePersonalContributions,
       range,
       symbol,
       tags,
@@ -526,6 +527,15 @@ export class PortfolioController {
     const performanceInformation = await this.portfolioService.getPerformance({
       filters,
       groupBy,
+      includePersonalContributions:
+        includePersonalContributions &&
+        hasScope(impersonationScopes, scopes.portfolioReadValues) &&
+        !isRestrictedView(this.request.user) &&
+        this.request.user.settings.settings.viewMode !== 'ZEN' &&
+        !(
+          this.configurationService.get('ENABLE_FEATURE_SUBSCRIPTION') &&
+          this.request.user.subscription?.type === SubscriptionType.Basic
+        ),
       userId,
       withExcludedAccounts,
       dateRange: range
@@ -536,6 +546,7 @@ export class PortfolioController {
       isRestrictedView(this.request.user) ||
       this.request.user.settings.settings.viewMode === 'ZEN'
     ) {
+      delete performanceInformation.personalContributionUnavailable;
       performanceInformation.chart = (performanceInformation.chart ?? []).map(
         ({
           date,
@@ -588,10 +599,12 @@ export class PortfolioController {
       this.configurationService.get('ENABLE_FEATURE_SUBSCRIPTION') &&
       this.request.user.subscription?.type === SubscriptionType.Basic
     ) {
+      delete performanceInformation.personalContributionUnavailable;
       performanceInformation.chart = nullifyValuesInObjects(
         performanceInformation.chart ?? [],
         [
           'dividendInBaseCurrency',
+          'personalContributionInBaseCurrency',
           'totalInvestment',
           'value',
           ...(groupBy === 'year'

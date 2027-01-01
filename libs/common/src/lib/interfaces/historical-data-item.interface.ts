@@ -12,6 +12,7 @@ export interface HistoricalDataItem {
   netPerformanceWithCurrencyEffect?: number;
   netWorth?: number;
   netWorthInPercentage?: number;
+  personalContributionInBaseCurrency?: number;
   quantity?: number;
   totalCashInBaseCurrency?: number;
   totalInvestment?: number;

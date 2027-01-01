@@ -367,78 +367,81 @@ export class GfPortfolioProportionChartComponent
 
         this.chart.update();
       } else {
-        this.chart = new Chart<'doughnut'>(this.chartCanvas().nativeElement, {
-          data,
-          options: {
-            animation: false,
-            cutout: '70%',
-            layout: {
-              padding: this.showLabels === true ? 100 : 0
-            },
-            onClick: (_, activeElements, chart) => {
-              try {
-                const dataIndex = activeElements[0].index;
-                const symbol = chart.data.labels?.[dataIndex] as string;
+        this.chart = new Chart<'doughnut', number[]>(
+          this.chartCanvas().nativeElement,
+          {
+            data,
+            options: {
+              animation: false,
+              cutout: '70%',
+              layout: {
+                padding: this.showLabels === true ? 100 : 0
+              },
+              onClick: (_, activeElements, chart) => {
+                try {
+                  const dataIndex = activeElements[0].index;
+                  const symbol = chart.data.labels?.[dataIndex] as string;
 
-                if (this.data[symbol]?.isClickable === false) {
-                  return;
-                }
-
-                const dataSource = this.data[symbol]?.dataSource;
-
-                this.proportionChartClicked.emit(
-                  dataSource ? { dataSource, symbol } : { accountId: symbol }
-                );
-              } catch {}
-            },
-            onHover: (event, chartElement, chart) => {
-              if (this.cursor) {
-                const symbol = chartElement[0]
-                  ? (chart.data.labels?.[chartElement[0].index] as string)
-                  : undefined;
-
-                (event.native?.target as HTMLElement).style.cursor =
-                  symbol && this.data[symbol]?.isClickable !== false
-                    ? this.cursor
-                    : 'default';
-              }
-            },
-            plugins: {
-              datalabels: {
-                color: (context) => {
-                  return this.getColorPalette()[
-                    context.dataIndex % this.getColorPalette().length
-                  ];
-                },
-                display: this.showLabels === true ? 'auto' : false,
-                labels: {
-                  index: {
-                    align: 'end',
-                    anchor: 'end',
-                    formatter: (value, context) => {
-                      const symbol = context.chart.data.labels?.[
-                        context.dataIndex
-                      ] as string;
-
-                      if (value <= 0) {
-                        return '';
-                      }
-
-                      return isUUID(symbol)
-                        ? (this.data[symbol]?.name ?? symbol)
-                        : symbol;
-                    },
-                    offset: 8
+                  if (this.data[symbol]?.isClickable === false) {
+                    return;
                   }
+
+                  const dataSource = this.data[symbol]?.dataSource;
+
+                  this.proportionChartClicked.emit(
+                    dataSource ? { dataSource, symbol } : { accountId: symbol }
+                  );
+                } catch {}
+              },
+              onHover: (event, chartElement, chart) => {
+                if (this.cursor) {
+                  const symbol = chartElement[0]
+                    ? (chart.data.labels?.[chartElement[0].index] as string)
+                    : undefined;
+
+                  (event.native?.target as HTMLElement).style.cursor =
+                    symbol && this.data[symbol]?.isClickable !== false
+                      ? this.cursor
+                      : 'default';
                 }
               },
-              legend: { display: false },
-              tooltip: this.getTooltipPluginConfiguration(data)
-            }
-          },
-          plugins: [ChartDataLabels],
-          type: 'doughnut'
-        });
+              plugins: {
+                datalabels: {
+                  color: (context) => {
+                    return this.getColorPalette()[
+                      context.dataIndex % this.getColorPalette().length
+                    ];
+                  },
+                  display: this.showLabels === true ? 'auto' : false,
+                  labels: {
+                    index: {
+                      align: 'end',
+                      anchor: 'end',
+                      formatter: (value, context) => {
+                        const symbol = context.chart.data.labels?.[
+                          context.dataIndex
+                        ] as string;
+
+                        if (value <= 0) {
+                          return '';
+                        }
+
+                        return isUUID(symbol)
+                          ? (this.data[symbol]?.name ?? symbol)
+                          : symbol;
+                      },
+                      offset: 8
+                    }
+                  }
+                },
+                legend: { display: false },
+                tooltip: this.getTooltipPluginConfiguration(data)
+              }
+            },
+            plugins: [ChartDataLabels],
+            type: 'doughnut'
+          }
+        );
       }
     }
 

@@ -12,7 +12,11 @@ import { ExchangeRateDataService } from '@ghostfolio/api/services/exchange-rate-
 import { I18nService } from '@ghostfolio/api/services/i18n/i18n.service';
 import { MarketDataService } from '@ghostfolio/api/services/market-data/market-data.service';
 import { PortfolioCalculator } from '@ghostfolio/api/services/portfolio/calculator/portfolio-calculator';
-import { userDummyData } from '@ghostfolio/api/services/portfolio/calculator/portfolio-calculator-test-utils';
+import {
+  activityDummyData,
+  assetProfileDummyData,
+  userDummyData
+} from '@ghostfolio/api/services/portfolio/calculator/portfolio-calculator-test-utils';
 import { PortfolioCalculatorFactory } from '@ghostfolio/api/services/portfolio/calculator/portfolio-calculator.factory';
 import { CurrentRateService } from '@ghostfolio/api/services/portfolio/current-rate.service';
 import { RulesService } from '@ghostfolio/api/services/portfolio/rules.service';
@@ -1317,6 +1321,70 @@ describe('PortfolioService', () => {
       ]);
       expect(dateOfFirstActivity).toEqual(parseRequiredDate('2023-03-01'));
       expect(performance.netPerformance).toBe(600);
+    });
+
+    it('adds filtered cumulative contributions without mutating the calculator chart', async () => {
+      const sourceChart = [
+        { date: '2024-01-02', netPerformance: 10 },
+        { date: '2025-06-15', netPerformance: 20 }
+      ];
+      getPerformanceOfCalculator.mockResolvedValueOnce({ chart: sourceChart });
+      jest
+        .spyOn(activitiesService, 'getActivitiesForPortfolioCalculator')
+        .mockResolvedValueOnce({
+          activities: [
+            {
+              ...activityDummyData,
+              assetProfile: {
+                ...assetProfileDummyData,
+                currency: 'CHF',
+                dataSource: DataSource.MANUAL,
+                name: 'Fund',
+                symbol: 'FUND',
+                userId: undefined
+              },
+              date: parseRequiredDate('2023-01-01'),
+              fee: 0,
+              personalContribution: 25,
+              quantity: 1,
+              type: 'BUY',
+              unitPrice: 100
+            }
+          ],
+          count: 1
+        });
+      jest
+        .spyOn(exchangeRateDataService, 'toCurrencyAtDate')
+        .mockResolvedValue(1);
+      const filters: Filter[] = [{ id: 'account-id', type: 'ACCOUNT' }];
+
+      const result = await portfolioService.getPerformance({
+        dateRange: '1y',
+        filters,
+        includePersonalContributions: true,
+        userId: userDummyData.id
+      });
+
+      expect(
+        activitiesService.getActivitiesForPortfolioCalculator
+      ).toHaveBeenCalledWith(expect.objectContaining({ filters }));
+      expect(result.chart).toEqual([
+        {
+          date: '2024-01-02',
+          netPerformance: 10,
+          personalContributionInBaseCurrency: 25
+        },
+        {
+          date: '2025-06-15',
+          netPerformance: 20,
+          personalContributionInBaseCurrency: 25
+        }
+      ]);
+      expect(sourceChart).toEqual([
+        { date: '2024-01-02', netPerformance: 10 },
+        { date: '2025-06-15', netPerformance: 20 }
+      ]);
+      expect(result.performance.netPerformance).toBe(20);
     });
 
     it('should return one chart item per calendar year since the first activity when grouped by year', async () => {

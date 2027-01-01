@@ -32,11 +32,11 @@ import {
   BarElement,
   Chart,
   ChartData,
+  Legend,
   LinearScale,
   LineController,
   LineElement,
   PointElement,
-  type ScriptableContext,
   type ScriptableLineSegmentContext,
   TimeScale,
   Tooltip,
@@ -55,7 +55,7 @@ import {
 } from '../chart';
 import { PresentationModeService } from '../services/presentation-mode.service';
 
-const { orange } = OpenColor;
+const { orange, violet } = OpenColor;
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -67,6 +67,8 @@ const { orange } = OpenColor;
 export class GfInvestmentChartComponent
   implements AfterViewInit, OnChanges, OnDestroy
 {
+  @Input() public additionalDataItems: InvestmentItem[] = [];
+  @Input() public additionalDataLabel = '';
   @Input() public benchmarkDataItems: InvestmentItem[] = [];
   @Input() public benchmarkDataLabel = '';
   @Input() public colorScheme?: ColorScheme;
@@ -162,7 +164,7 @@ export class GfInvestmentChartComponent
       }),
       datasets: [
         {
-          backgroundColor: (context: ScriptableContext<'bar' | 'line'>) => {
+          backgroundColor: (context: { parsed?: { y?: number | null } }) => {
             if (
               (context.parsed?.y ?? 0) < 0 &&
               isBarChart &&
@@ -213,7 +215,24 @@ export class GfInvestmentChartComponent
             borderDash: (context) => this.isInFuture(context, [2, 2])
           },
           type: 'line'
-        }
+        },
+        ...(!this.isInPercentage && this.additionalDataItems.length > 0
+          ? [
+              {
+                borderColor: violet[6],
+                borderWidth: 2,
+                data: this.additionalDataItems.map(({ date, investment }) => ({
+                  x: parseDate(date)?.getTime() ?? null,
+                  y: investment
+                })),
+                fill: false,
+                label: this.additionalDataLabel,
+                pointRadius: 0,
+                stepped: true,
+                type: 'line' as const
+              }
+            ]
+          : [])
       ]
     };
 
@@ -221,6 +240,10 @@ export class GfInvestmentChartComponent
       if (this.chart) {
         this.chart.data = chartData;
         this.chart.options.plugins ??= {};
+        if (this.chart.options.plugins.legend) {
+          this.chart.options.plugins.legend.display =
+            chartData.datasets.length > 2;
+        }
         this.chart.options.plugins.tooltip =
           this.getTooltipPluginConfiguration();
 
@@ -270,7 +293,7 @@ export class GfInvestmentChartComponent
                   }
                 },
                 legend: {
-                  display: false
+                  display: chartData.datasets.length > 2
                 },
                 tooltip: this.getTooltipPluginConfiguration(),
                 verticalHoverLine: {
@@ -304,6 +327,7 @@ export class GfInvestmentChartComponent
               }
             },
             plugins: [
+              Legend,
               getVerticalHoverLinePlugin(this.chartCanvas(), this.colorScheme)
             ],
             type: isBarChart ? 'bar' : 'line'

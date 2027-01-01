@@ -31,6 +31,7 @@ class BenchmarkChartStub {
 
 @Component({ selector: 'gf-investment-chart', template: '' })
 class InvestmentChartStub {
+  @Input() public additionalDataItems: unknown = [];
   @Input() public benchmarkDataItems: unknown;
   @Input() public historicalDataItems: unknown = [];
 }
@@ -105,6 +106,7 @@ describe('GfAnalysisPageComponent', () => {
           date: '2024-01-01',
           netPerformanceInPercentageWithCurrencyEffect: 0.1,
           netPerformanceWithCurrencyEffect: 10,
+          personalContributionInBaseCurrency: 80,
           totalInvestmentValueWithCurrencyEffect: 100,
           valueWithCurrencyEffect: 110
         }
@@ -136,6 +138,9 @@ describe('GfAnalysisPageComponent', () => {
     expect(investments[1].historicalDataItems).toEqual([
       { date: '2024-01-01', value: 110 }
     ]);
+    expect(investments[1].additionalDataItems).toEqual([
+      { date: '2024-01-01', investment: 80 }
+    ]);
     stateChanged.next({ user: { ...stateChanged.value.user } });
     performance.next({
       chart: [
@@ -150,6 +155,7 @@ describe('GfAnalysisPageComponent', () => {
     fixture.detectChanges();
     expect(benchmark.isLoading).toBe(true);
     expect(benchmark.performanceValueDataItems).toEqual([]);
+    expect(investments[1].additionalDataItems).toEqual([]);
 
     stateChanged.next({
       user: {

@@ -381,6 +381,26 @@ automatically assigned zero; review and edit them manually. Spreadsheet
 imports do not support this field. Duplicate import matching does not consider
 the field, and a skipped duplicate does not update an existing amount.
 
+Portfolio Analysis displays a cumulative **Personal Contribution** line in
+Portfolio Evolution. It includes qualifying BUYs through each date, including
+those before the selected range, and follows the portfolio filters. Sales do
+not reduce it. Explicit personal contributions take precedence over the
+quantity-times-price fallback, including an explicit zero. The line excludes
+dividend-reinvestment buys and identifiable imported 401(k) transfers and
+rebalancing. A buy tagged `401(k) Company Match`, or imported with a company match
+source, is excluded unless it has an
+explicit personal contribution. Amounts exclude fees and are converted to the
+base currency at each transaction date. The line is unavailable if a required
+currency or historical exchange rate is missing.
+
+The line is not net deposits or remaining cost basis. Other repurchases count
+again even when funded by a prior sale; enter zero as their personal
+contribution to avoid double-counting. Untagged or otherwise unidentifiable
+company matches, reinvestments, and transfers may also need manual correction.
+Unlike this line, the gross acquisition contributions total described above
+includes reinvestments and does not automatically exclude company matches or
+401(k) transfers.
+
 ### Import Portfolio Data
 
 The activities import recognizes the 401(k) CSV format with valuation date,
